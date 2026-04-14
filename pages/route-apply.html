@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>无人机路线申请</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<style>
+.apply-layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; }
+.status-flow { display: flex; align-items: center; gap: 0; margin-bottom: 20px; overflow-x: auto; }
+.flow-step { display: flex; flex-direction: column; align-items: center; flex: 1; position: relative; min-width: 80px; }
+.flow-step:not(:last-child)::after { content: ''; position: absolute; left: 60%; right: -40%; top: 16px; height: 2px; background: var(--border-light); }
+.flow-step.done:not(:last-child)::after { background: var(--primary); }
+.flow-step.doing:not(:last-child)::after { background: linear-gradient(90deg, var(--primary) 50%, var(--border-light) 50%); }
+.flow-circle { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; z-index: 1; border: 2px solid var(--border); background: white; color: var(--text-disabled); }
+.flow-step.done .flow-circle { background: var(--primary); border-color: var(--primary); color: white; }
+.flow-step.doing .flow-circle { border-color: var(--primary); color: var(--primary); box-shadow: 0 0 0 4px rgba(22,119,255,0.15); }
+.flow-label { font-size: 11px; color: var(--text-secondary); margin-top: 5px; text-align: center; }
+.flow-step.done .flow-label, .flow-step.doing .flow-label { color: var(--primary); }
+.approver-card { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; }
+.approver-avatar { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #1677FF, #36BFFD); color: white; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600; flex-shrink: 0; }
+.approver-info { flex: 1; }
+.approver-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.approver-role { font-size: 12px; color: var(--text-secondary); }
+.apply-form-section { font-size: 13px; font-weight: 600; color: var(--text-primary); margin: 16px 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border-light); }
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper">
+  <div class="page-header flex justify-between items-center">
+    <div>
+      <div class="page-title">无人机路线申请</div>
+      <div class="page-desc">新路线飞行申请、空域审批流程与申请记录管理</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default">我的申请</button>
+      <button class="btn btn-primary" onclick="showView('apply')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建申请
+      </button>
+    </div>
+  </div>
+
+  <!-- 列表视图 -->
+  <div id="listView">
+    <div class="stat-grid mb-5">
+      <div class="stat-card">
+        <div class="stat-card-header"><span class="stat-card-label">累计申请</span></div>
+        <div class="stat-card-value">68</div>
+        <div class="text-sm text-muted">历史记录</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-header"><span class="stat-card-label">已批准</span></div>
+        <div class="stat-card-value" style="color:var(--success);">54</div>
+        <div class="stat-card-trend trend-up">通过率 79.4%</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-header"><span class="stat-card-label">审批中</span></div>
+        <div class="stat-card-value" style="color:var(--warning);">8</div>
+        <div class="text-sm text-muted">等待审批</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-card-header"><span class="stat-card-label">驳回</span></div>
+        <div class="stat-card-value" style="color:var(--error);">6</div>
+        <div class="text-sm text-muted">需要修改</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab(this)">全部申请</div>
+      <div class="tab" onclick="switchTab(this)">审批中 <span class="tag tag-warning" style="padding:1px 6px;margin-left:4px;">8</span></div>
+      <div class="tab" onclick="switchTab(this)">已批准</div>
+      <div class="tab" onclick="switchTab(this)">已驳回 <span class="tag tag-error" style="padding:1px 6px;margin-left:4px;">6</span></div>
+      <div class="tab" onclick="switchTab(this)">待我审批 <span class="tag tag-info" style="padding:1px 6px;margin-left:4px;">3</span></div>
+    </div>
+
+    <div class="search-bar mb-4">
+      <div class="search-input-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="search-input" type="text" placeholder="搜索申请编号、路线名称…"/>
+      </div>
+      <div class="filter-group">
+        <select class="form-control" style="width:auto;padding:6px 10px;">
+          <option>全部状态</option>
+          <option>草稿</option>
+          <option>审批中</option>
+          <option>已批准</option>
+          <option>已驳回</option>
+        </select>
+        <select class="form-control" style="width:auto;padding:6px 10px;">
+          <option>全部申请人</option>
+          <option>李明</option>
+          <option>张浩</option>
+          <option>王丽</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>申请编号</th>
+              <th>路线名称</th>
+              <th>申请人</th>
+              <th>申请类型</th>
+              <th>飞行区域</th>
+              <th>申请时段</th>
+              <th>申请日期</th>
+              <th>当前审批节点</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>R-2026-045</strong></td>
+              <td>朝阳-国贸扩展路线</td>
+              <td>李明</td>
+              <td><span class="tag tag-info">新增路线</span></td>
+              <td>朝阳区</td>
+              <td>06:00 - 22:00</td>
+              <td>2026-03-17</td>
+              <td>空域管理审核</td>
+              <td><span class="tag tag-warning">审批中</span></td>
+              <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('detailApplyModal')">详情</button><button class="btn btn-sm btn-default">撤回</button></div></td>
+            </tr>
+            <tr>
+              <td><strong>R-2026-044</strong></td>
+              <td>海淀学院路线 B段</td>
+              <td>张浩</td>
+              <td><span class="tag tag-default">路线变更</span></td>
+              <td>海淀区</td>
+              <td>08:00 - 20:00</td>
+              <td>2026-03-16</td>
+              <td>安全部门审批</td>
+              <td><span class="tag tag-warning">审批中</span></td>
+              <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('detailApplyModal')">详情</button><button class="btn btn-sm btn-default">撤回</button></div></td>
+            </tr>
+            <tr>
+              <td><strong>R-2026-042</strong></td>
+              <td>西城金融街配送路线</td>
+              <td>王丽</td>
+              <td><span class="tag tag-info">新增路线</span></td>
+              <td>西城区</td>
+              <td>07:00 - 21:00</td>
+              <td>2026-03-15</td>
+              <td>-</td>
+              <td><span class="tag tag-success">已批准</span></td>
+              <td><div class="flex gap-2"><button class="btn btn-sm btn-primary">详情</button><button class="btn btn-sm btn-default">下载批文</button></div></td>
+            </tr>
+            <tr>
+              <td><strong>R-2026-041</strong></td>
+              <td>东城王府井夜间路线</td>
+              <td>李明</td>
+              <td><span class="tag tag-error">临时申请</span></td>
+              <td>东城区</td>
+              <td>22:00 - 06:00</td>
+              <td>2026-03-14</td>
+              <td>-</td>
+              <td><span class="tag tag-error">已驳回</span></td>
+              <td><div class="flex gap-2"><button class="btn btn-sm btn-primary">详情</button><button class="btn btn-sm btn-default">重新申请</button></div></td>
+            </tr>
+            <tr>
+              <td><strong>R-2026-039</strong></td>
+              <td>丰台南四环干线</td>
+              <td>赵强</td>
+              <td><span class="tag tag-info">新增路线</span></td>
+              <td>丰台区</td>
+              <td>06:00 - 22:00</td>
+              <td>2026-03-12</td>
+              <td>-</td>
+              <td><span class="tag tag-success">已批准</span></td>
+              <td><div class="flex gap-2"><button class="btn btn-sm btn-primary">详情</button><button class="btn btn-sm btn-default">下载批文</button></div></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card-body" style="padding-top:0;">
+        <div class="pagination">
+          <span class="pagination-info">共 68 条，第 1/14 页</span>
+          <div class="pagination-btns">
+            <button class="page-btn">‹</button>
+            <button class="page-btn active">1</button>
+            <button class="page-btn">2</button>
+            <button class="page-btn">3</button>
+            <button class="page-btn">›</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新建申请视图（点击新建后展示） -->
+  <div id="applyView" style="display:none;">
+    <div class="apply-layout">
+      <!-- 申请表单 -->
+      <div>
+        <div class="card mb-4">
+          <div class="card-header">
+            <span class="card-title">新建路线飞行申请</span>
+            <button class="btn btn-sm btn-default" onclick="showView('list')">← 返回列表</button>
+          </div>
+          <div class="card-body">
+            <div class="apply-form-section">基本信息</div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">路线名称 <span class="required">*</span></label>
+                <input class="form-control" type="text" placeholder="申请路线的名称"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">申请类型 <span class="required">*</span></label>
+                <select class="form-control">
+                  <option>新增路线</option>
+                  <option>路线变更</option>
+                  <option>临时申请</option>
+                  <option>路线延期</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">关联路线（变更时填写）</label>
+                <select class="form-control">
+                  <option>无</option>
+                  <option>R-2026-042 西城金融街配送路线</option>
+                  <option>R-2026-039 丰台南四环干线</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">适用机型 <span class="required">*</span></label>
+                <select class="form-control"><option>XD-500Pro</option><option>XD-300</option><option>SkyCarrier V2</option><option>全部机型</option></select>
+              </div>
+            </div>
+
+            <div class="apply-form-section">飞行区域与时段</div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">飞行区域 <span class="required">*</span></label>
+                <select class="form-control"><option>朝阳区</option><option>海淀区</option><option>东城区</option><option>西城区</option><option>丰台区</option><option>跨区域</option></select>
+              </div>
+              <div class="form-group">
+                <label class="form-label">飞行高度 (m) <span class="required">*</span></label>
+                <input class="form-control" type="number" placeholder="如：120"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">申请开始日期 <span class="required">*</span></label>
+                <input class="form-control" type="date" value="2026-03-18"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">申请结束日期 <span class="required">*</span></label>
+                <input class="form-control" type="date" value="2026-12-31"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">每日飞行开始时间 <span class="required">*</span></label>
+                <input class="form-control" type="time" value="06:00"/>
+              </div>
+              <div class="form-group">
+                <label class="form-label">每日飞行结束时间 <span class="required">*</span></label>
+                <input class="form-control" type="time" value="22:00"/>
+              </div>
+            </div>
+
+            <div class="apply-form-section">路线详情</div>
+            <div class="form-group">
+              <label class="form-label">关联规划路线 <span class="required">*</span></label>
+              <select class="form-control">
+                <option>请选择已规划路线</option>
+                <option>朝阳三里屯 → 国贸环形路线</option>
+                <option>海淀中关村B线</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">航点数量</label>
+              <input class="form-control" type="number" value="3" disabled/>
+            </div>
+            <div class="form-group">
+              <label class="form-label">预计日均飞行频次</label>
+              <input class="form-control" type="number" placeholder="如：20"/>
+            </div>
+
+            <div class="apply-form-section">申请说明与材料</div>
+            <div class="form-group">
+              <label class="form-label">申请理由 <span class="required">*</span></label>
+              <textarea class="form-control" rows="3" placeholder="说明申请理由、业务需求背景…"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label">附件上传</label>
+              <div style="border:2px dashed var(--border);border-radius:var(--radius-sm);padding:20px;text-align:center;cursor:pointer;background:var(--bg-base);" onmouseover="this.style.borderColor='var(--primary)'" onmouseout="this.style.borderColor='var(--border)'">
+                <div style="color:var(--text-secondary);font-size:13px;">点击或拖拽上传文件<br/><span style="font-size:12px;color:var(--text-disabled);">支持 PDF、PNG、JPG，单文件最大 20MB</span></div>
+              </div>
+            </div>
+
+            <div class="modal-footer" style="padding:0;padding-top:16px;justify-content:flex-start;">
+              <button class="btn btn-default">保存草稿</button>
+              <button class="btn btn-primary" onclick="showModal('submitConfirmModal')">提交申请</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧信息面板 -->
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <!-- 审批流程 -->
+        <div class="card">
+          <div class="card-header"><span class="card-title">审批流程</span></div>
+          <div class="card-body">
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div class="approver-card" style="border-color:var(--primary);background:var(--primary-light);">
+                <div class="approver-avatar">调</div>
+                <div class="approver-info">
+                  <div class="approver-name">调度主管初审</div>
+                  <div class="approver-role">核实路线合理性</div>
+                </div>
+                <span class="tag tag-info" style="font-size:11px;">第1步</span>
+              </div>
+              <div style="text-align:center;color:var(--text-disabled);font-size:20px;">↓</div>
+              <div class="approver-card">
+                <div class="approver-avatar" style="background:linear-gradient(135deg,#52C41A,#36BFFD);">安</div>
+                <div class="approver-info">
+                  <div class="approver-name">安全部门审批</div>
+                  <div class="approver-role">飞行安全评估</div>
+                </div>
+                <span class="tag tag-default" style="font-size:11px;">第2步</span>
+              </div>
+              <div style="text-align:center;color:var(--text-disabled);font-size:20px;">↓</div>
+              <div class="approver-card">
+                <div class="approver-avatar" style="background:linear-gradient(135deg,#722ED1,#1677FF);">空</div>
+                <div class="approver-info">
+                  <div class="approver-name">空域管理审核</div>
+                  <div class="approver-role">空域合规性检查</div>
+                </div>
+                <span class="tag tag-default" style="font-size:11px;">第3步</span>
+              </div>
+              <div style="text-align:center;color:var(--text-disabled);font-size:20px;">↓</div>
+              <div class="approver-card">
+                <div class="approver-avatar" style="background:linear-gradient(135deg,#FA8C16,#FAAD14);">总</div>
+                <div class="approver-info">
+                  <div class="approver-name">总经理终审</div>
+                  <div class="approver-role">最终批准</div>
+                </div>
+                <span class="tag tag-default" style="font-size:11px;">第4步</span>
+              </div>
+            </div>
+            <div class="alert alert-info" style="margin-top:12px;font-size:12px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              预计审批时长 <strong>3-5 个工作日</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- 注意事项 -->
+        <div class="card">
+          <div class="card-header"><span class="card-title">申请须知</span></div>
+          <div class="card-body">
+            <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--text-secondary);">
+              <div style="display:flex;gap:6px;"><span style="color:var(--primary);font-weight:700;flex-shrink:0;">1.</span>申请前请确保路线已在路线规划模块完成规划并通过障碍物检测</div>
+              <div style="display:flex;gap:6px;"><span style="color:var(--primary);font-weight:700;flex-shrink:0;">2.</span>飞行高度须符合当地低空飞行管理规定（一般不超过 120m）</div>
+              <div style="display:flex;gap:6px;"><span style="color:var(--primary);font-weight:700;flex-shrink:0;">3.</span>夜间飞行（22:00-06:00）需提供额外的安全证明文件</div>
+              <div style="display:flex;gap:6px;"><span style="color:var(--primary);font-weight:700;flex-shrink:0;">4.</span>跨区域路线需联系当地民航局申请特别许可</div>
+              <div style="display:flex;gap:6px;"><span style="color:var(--primary);font-weight:700;flex-shrink:0;">5.</span>获批后路线有效期内可直接使用，期满需重新申请</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 申请详情弹窗 -->
+<div class="modal-overlay" id="detailApplyModal">
+  <div class="modal" style="width:700px;">
+    <div class="modal-header">
+      <span class="modal-title">申请详情 — R-2026-045</span>
+      <button class="modal-close" onclick="hideModal('detailApplyModal')">×</button>
+    </div>
+    <div class="modal-body">
+      <!-- 审批进度 -->
+      <div style="margin-bottom:20px;">
+        <div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:12px;">审批进度</div>
+        <div class="status-flow">
+          <div class="flow-step done">
+            <div class="flow-circle">✓</div>
+            <div class="flow-label">提交申请</div>
+          </div>
+          <div class="flow-step done">
+            <div class="flow-circle">✓</div>
+            <div class="flow-label">调度初审</div>
+          </div>
+          <div class="flow-step done">
+            <div class="flow-circle">✓</div>
+            <div class="flow-label">安全审批</div>
+          </div>
+          <div class="flow-step doing">
+            <div class="flow-circle">3</div>
+            <div class="flow-label">空域审核</div>
+          </div>
+          <div class="flow-step">
+            <div class="flow-circle">4</div>
+            <div class="flow-label">总经理终审</div>
+          </div>
+          <div class="flow-step">
+            <div class="flow-circle">5</div>
+            <div class="flow-label">完成</div>
+          </div>
+        </div>
+      </div>
+      <div class="detail-grid mb-4">
+        <div class="detail-item"><div class="detail-label">申请编号</div><div class="detail-value">R-2026-045</div></div>
+        <div class="detail-item"><div class="detail-label">路线名称</div><div class="detail-value">朝阳-国贸扩展路线</div></div>
+        <div class="detail-item"><div class="detail-label">申请类型</div><div class="detail-value">新增路线</div></div>
+        <div class="detail-item"><div class="detail-label">申请人</div><div class="detail-value">李明</div></div>
+        <div class="detail-item"><div class="detail-label">飞行区域</div><div class="detail-value">朝阳区</div></div>
+        <div class="detail-item"><div class="detail-label">飞行高度</div><div class="detail-value">≤120m</div></div>
+        <div class="detail-item"><div class="detail-label">申请时段</div><div class="detail-value">06:00 - 22:00</div></div>
+        <div class="detail-item"><div class="detail-label">有效期</div><div class="detail-value">2026-03-18 至 2026-12-31</div></div>
+      </div>
+      <div style="font-size:13px;font-weight:600;margin-bottom:10px;">审批意见</div>
+      <div class="timeline">
+        <div class="timeline-item"><div class="timeline-time">2026-03-17 10:00 — 调度主管 刘云</div><div class="timeline-content">路线规划合理，同意提交安全审核 ✓</div></div>
+        <div class="timeline-item"><div class="timeline-time">2026-03-17 14:30 — 安全部门 周平</div><div class="timeline-content">飞行安全评估通过，航线无重大风险 ✓</div></div>
+        <div class="timeline-item" style="padding-bottom:0;"><div class="timeline-time">等待中…</div><div class="timeline-content" style="color:var(--text-secondary);">空域管理部门审核中</div></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="hideModal('detailApplyModal')">关闭</button>
+      <button class="btn btn-default">撤回申请</button>
+      <button class="btn btn-primary">催办</button>
+    </div>
+  </div>
+</div>
+
+<!-- 提交确认弹窗 -->
+<div class="modal-overlay" id="submitConfirmModal">
+  <div class="modal" style="width:440px;">
+    <div class="modal-header">
+      <span class="modal-title">确认提交申请</span>
+      <button class="modal-close" onclick="hideModal('submitConfirmModal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="alert alert-info" style="margin-bottom:16px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <div>提交后将进入审批流程，审批期间可随时查看进度，提交前请确认信息无误。</div>
+      </div>
+      <div style="font-size:13px;color:var(--text-primary);">
+        <div style="margin-bottom:8px;">申请路线：<strong>朝阳-国贸扩展路线</strong></div>
+        <div style="margin-bottom:8px;">申请时段：<strong>06:00 - 22:00 / 2026-03-18 起</strong></div>
+        <div>审批流程：<strong>4 个节点，预计 3-5 工作日</strong></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="hideModal('submitConfirmModal')">再检查一下</button>
+      <button class="btn btn-primary" onclick="hideModal('submitConfirmModal');showView('list');">确认提交</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function showModal(id){document.getElementById(id).classList.add('show');}
+function hideModal(id){document.getElementById(id).classList.remove('show');}
+function switchTab(el){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');}
+function showView(v){
+  document.getElementById('listView').style.display = v==='list' ? 'block' : 'none';
+  document.getElementById('applyView').style.display = v==='apply' ? 'block' : 'none';
+}
+document.querySelectorAll('.modal-overlay').forEach(o=>{o.addEventListener('click',e=>{if(e.target===o)o.classList.remove('show');});});
+</script>
+</body>
+</html>

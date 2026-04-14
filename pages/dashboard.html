@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>业务驾驶舱</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<!-- 腾讯地图 JavaScript API GL -->
+<script charset="utf-8" src="https://map.qq.com/api/gljs?v=1.exp&key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77&libraries=visualization"></script>
+<style>
+.dash-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.dash-map { grid-column: 1 / -1; }
+.drone-status-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.mini-drone-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+.activity-list { display: flex; flex-direction: column; gap: 0; }
+.activity-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-light); }
+.activity-item:last-child { border-bottom: none; }
+.activity-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
+.activity-content { flex: 1; }
+.activity-time { font-size: 11px; color: var(--text-disabled); margin-left: auto; white-space: nowrap; }
+.quick-actions { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+.quick-action-btn { background: white; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; transition: all 0.2s; text-decoration: none; }
+.quick-action-btn:hover { border-color: var(--primary); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.quick-action-btn .qa-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+.quick-action-btn span { font-size: 13px; color: var(--text-primary); font-weight: 500; }
+
+/* 腾讯地图容器 */
+.map-container { height: 380px; background: #e8edf2; border-radius: var(--radius-md); position: relative; overflow: hidden; }
+#txMap { width: 100%; height: 100%; position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+
+/* 地图控制按钮 */
+.map-ctrl { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 4px; z-index: 10; }
+.map-ctrl-btn { width: 32px; height: 32px; background: rgba(255,255,255,0.92); border: 1px solid #ddd; border-radius: 6px; color: #333; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.15); transition: all .2s; }
+.map-ctrl-btn:hover { background: #fff; transform: scale(1.05); }
+
+/* 图例 */
+.map-legend { position: absolute; bottom: 12px; left: 12px; display: flex; gap: 10px; flex-wrap:wrap; background: rgba(255,255,255,0.95); padding: 6px 12px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.13); z-index: 10; }
+.map-legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #333; }
+.map-legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink:0; }
+
+/* 统计 */
+.map-stats { position: absolute; top: 12px; right: 56px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+.map-stat { background: rgba(255,255,255,0.95); backdrop-filter: blur(4px); border-radius: 8px; padding: 8px 12px; font-size: 12px; color: #333; min-width: 120px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+.map-stat strong { font-size: 18px; display: block; color: var(--primary); }
+
+/* 过滤栏 */
+.map-filter-bar { display: flex; gap: 6px; align-items: center; }
+.map-filter-btn { display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--border); background: white; font-size: 12px; color: var(--text-secondary); cursor: pointer; transition: all 0.2s; }
+.map-filter-btn.active { border-color: var(--primary); background: var(--primary-light); color: var(--primary); font-weight: 500; }
+.filter-dot { width: 8px; height: 8px; flex-shrink: 0; }
+
+/* 全屏按钮 */
+.map-fullscreen-btn { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--border); background: white; cursor: pointer; color: var(--text-secondary); transition: all 0.2s; }
+.map-fullscreen-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+/* 全屏态 */
+#mapCard.is-fullscreen { position: fixed !important; inset: 0 !important; z-index: 9999 !important; border-radius: 0 !important; margin: 0 !important; display: flex; flex-direction: column; }
+#mapCard.is-fullscreen #mapContainer { height: calc(100vh - 60px) !important; border-radius: 0 !important; }
+
+/* 气泡 */
+.map-popup {
+  position: absolute; z-index: 1000;
+  background: #fff; border-radius: 10px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.18);
+  padding: 0; min-width: 220px; max-width: 260px;
+  pointer-events: all;
+  animation: popIn 0.18s ease;
+  transform: translate(-50%, calc(-100% - 14px));
+}
+@keyframes popIn { from { opacity:0; transform: translate(-50%, calc(-100% - 6px)) scale(0.92); } to { opacity:1; transform: translate(-50%, calc(-100% - 14px)) scale(1); } }
+.map-popup::after {
+  content:''; position:absolute; bottom:-7px; left:50%; transform:translateX(-50%);
+  border:7px solid transparent; border-bottom:none; border-top-color:#fff;
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,0.08));
+}
+.popup-header { display:flex; align-items:center; justify-content:space-between; padding:10px 12px 8px; border-bottom:1px solid #f0f0f0; }
+.popup-title { font-size:13px; font-weight:700; color:var(--text-primary); }
+.popup-badge { font-size:11px; font-weight:500; padding:2px 8px; border-radius:10px; }
+.popup-body { padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+.popup-row { display:flex; justify-content:space-between; align-items:center; }
+.popup-label { font-size:11.5px; color:var(--text-secondary); }
+.popup-value { font-size:12px; font-weight:600; color:var(--text-primary); }
+.popup-close { width:20px; height:20px; border-radius:50%; border:none; background:#f5f5f5; cursor:pointer; display:flex; align-items:center; justify-content:center; color:#999; font-size:14px; line-height:1; flex-shrink:0; }
+.popup-close:hover { background:#ffe; color:#333; }
+
+/* 最新动态新样式 */
+.activity-list2 { display:flex; flex-direction:column; }
+.act2-item { display:flex; align-items:center; gap:10px; padding:9px 16px; border-bottom:1px solid var(--border-light); transition:background 0.15s; }
+.act2-item:last-child { border-bottom:none; }
+.act2-item:hover { background:var(--bg-hover); }
+.act2-icon { width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.act2-body { flex:1; display:flex; align-items:center; gap:7px; min-width:0; }
+.act2-tag { font-size:11px; font-weight:500; padding:2px 7px; border-radius:4px; white-space:nowrap; flex-shrink:0; }
+.act2-text { font-size:12.5px; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.act2-text strong { font-weight:600; }
+.act2-time { font-size:11px; color:var(--text-disabled); white-space:nowrap; flex-shrink:0; }
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper">
+  <div class="page-header">
+    <div class="page-title">业务驾驶舱</div>
+    <div class="page-desc">实时掌握配送系统整体运行状态</div>
+  </div>
+
+  <!-- 统计卡片 -->
+  <div class="stat-grid mb-5">
+    <div class="stat-card">
+      <div class="stat-card-header">
+        <span class="stat-card-label">在线无人机</span>
+        <div class="stat-card-icon" style="background:rgba(22,119,255,0.1);">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1677FF" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>
+        </div>
+      </div>
+      <div class="stat-card-value">24</div>
+      <div class="stat-card-trend trend-up">↑ 2 较昨日</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header">
+        <span class="stat-card-label">今日配送单量</span>
+        <div class="stat-card-icon" style="background:rgba(82,196,26,0.1);">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#52C41A" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        </div>
+      </div>
+      <div class="stat-card-value">1,286</div>
+      <div class="stat-card-trend trend-up">↑ 12.4% 较昨日</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header">
+        <span class="stat-card-label">待维保设备</span>
+        <div class="stat-card-icon" style="background:rgba(250,173,20,0.1);">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FAAD14" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        </div>
+      </div>
+      <div class="stat-card-value">7</div>
+      <div class="stat-card-trend trend-down">↑ 3 待处理</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header">
+        <span class="stat-card-label">今日成功率</span>
+        <div class="stat-card-icon" style="background:rgba(114,46,209,0.1);">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#722ED1" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+      </div>
+      <div class="stat-card-value">98.6%</div>
+      <div class="stat-card-trend trend-up">↑ 0.3% 较昨日</div>
+    </div>
+  </div>
+
+  <div class="dash-grid">
+    <!-- 实时态势地图 -->
+    <div class="card dash-map" id="mapCard">
+      <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+        <span class="card-title">实时态势地图</span>
+        <!-- 过滤控制 -->
+        <div class="map-filter-bar">
+          <button class="map-filter-btn active" data-layer="drone" onclick="toggleLayer(this,'drone')">
+            <span class="filter-dot" style="background:#52C41A;"></span>无人机
+          </button>
+          <button class="map-filter-btn active" data-layer="cabinet" onclick="toggleLayer(this,'cabinet')">
+            <span class="filter-dot" style="background:#722ED1;border-radius:3px;"></span>智能柜
+          </button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
+          <span class="tag tag-success">● 无人机 24架</span>
+          <span class="tag" style="background:rgba(114,46,209,0.1);color:#722ED1;">■ 智能柜 18个</span>
+          <button class="map-fullscreen-btn" onclick="toggleFullscreen()" title="全屏/退出全屏">
+            <svg id="fsIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="card-body" style="padding:0;">
+        <div class="map-container" id="mapContainer">
+          <!-- 腾讯地图容器 -->
+          <div id="txMap"></div>
+          
+          <!-- 地图控制按钮 -->
+          <div class="map-ctrl">
+            <button class="map-ctrl-btn" onclick="mapZoomIn()" title="放大">+</button>
+            <button class="map-ctrl-btn" onclick="mapZoomOut()" title="缩小">−</button>
+          </div>
+
+          <!-- 图例 -->
+          <div class="map-legend" id="mapLegend">
+            <div class="map-legend-item"><div class="map-legend-dot" style="background:#52C41A;"></div>配送中</div>
+            <div class="map-legend-item"><div class="map-legend-dot" style="background:#36BFFD;"></div>待机</div>
+            <div class="map-legend-item"><div class="map-legend-dot" style="background:#FAAD14;"></div>告警</div>
+            <div style="width:1px;background:#ddd;margin:0 4px;"></div>
+            <div class="map-legend-item"><div class="map-legend-dot" style="background:#722ED1;border-radius:3px;width:10px;height:10px;"></div>柜-正常</div>
+            <div class="map-legend-item"><div class="map-legend-dot" style="background:#FF4D4F;border-radius:3px;width:10px;height:10px;"></div>柜-故障</div>
+            <div class="map-legend-item"><div class="map-legend-dot" style="background:#FAAD14;border-radius:3px;width:10px;height:10px;"></div>柜-维保</div>
+          </div>
+
+          <!-- 右上统计 -->
+          <div class="map-stats">
+            <div class="map-stat"><strong>18</strong>无人机配送中</div>
+            <div class="map-stat" style="border-left:3px solid #722ED1;"><strong style="color:#722ED1;">15</strong>智能柜在线</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 无人机状态 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">无人机状态分布</span>
+        <span class="text-sm text-muted">共 32 架</span>
+      </div>
+      <div class="card-body">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div>
+            <div class="flex justify-between mb-4" style="margin-bottom:6px;">
+              <span class="text-sm">配送中</span>
+              <span style="font-size:13px;font-weight:600;color:var(--success);">18 架</span>
+            </div>
+            <div class="progress"><div class="progress-bar success" style="width:56%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between" style="margin-bottom:6px;">
+              <span class="text-sm">待机中</span>
+              <span style="font-size:13px;font-weight:600;color:var(--primary);">6 架</span>
+            </div>
+            <div class="progress"><div class="progress-bar info" style="width:19%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between" style="margin-bottom:6px;">
+              <span class="text-sm">充电中</span>
+              <span style="font-size:13px;font-weight:600;color:#722ED1;">5 架</span>
+            </div>
+            <div class="progress"><div class="progress-bar" style="width:15%;background:#722ED1;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between" style="margin-bottom:6px;">
+              <span class="text-sm">维保中</span>
+              <span style="font-size:13px;font-weight:600;color:var(--warning);">3 架</span>
+            </div>
+            <div class="progress"><div class="progress-bar warning" style="width:9%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between" style="margin-bottom:6px;">
+              <span class="text-sm">故障</span>
+              <span style="font-size:13px;font-weight:600;color:var(--error);">0 架</span>
+            </div>
+            <div class="progress"><div class="progress-bar error" style="width:0%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 智能柜状态 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">智能柜状态分布</span>
+        <span class="text-sm text-muted">共 18 个</span>
+      </div>
+      <div class="card-body">
+        <!-- 环形概览 -->
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--border-light);">
+          <div style="position:relative;width:72px;height:72px;flex-shrink:0;">
+            <svg width="72" height="72" viewBox="0 0 72 72">
+              <!-- 背景圆 -->
+              <circle cx="36" cy="36" r="28" fill="none" stroke="#f0f0f0" stroke-width="8"/>
+              <!-- 正常 15/18 = 83% → 175.9deg → stroke-dasharray: 147.6 175.9 -->
+              <circle cx="36" cy="36" r="28" fill="none" stroke="#722ED1" stroke-width="8"
+                stroke-dasharray="147.6 175.9" stroke-dashoffset="44" stroke-linecap="round"/>
+              <!-- 维保 2/18 = 11% → stroke-dasharray: 19.3 175.9 -->
+              <circle cx="36" cy="36" r="28" fill="none" stroke="#FAAD14" stroke-width="8"
+                stroke-dasharray="19.3 175.9" stroke-dashoffset="-103.6" stroke-linecap="round"/>
+              <!-- 故障 1/18 = 6% → stroke-dasharray: 9.8 175.9 -->
+              <circle cx="36" cy="36" r="28" fill="none" stroke="#FF4D4F" stroke-width="8"
+                stroke-dasharray="9.8 175.9" stroke-dashoffset="-123" stroke-linecap="round"/>
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+              <span style="font-size:18px;font-weight:700;color:var(--text-primary);line-height:1;">15</span>
+              <span style="font-size:10px;color:var(--text-secondary);">在线</span>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;flex:1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);">
+                <span style="width:8px;height:8px;border-radius:2px;background:#722ED1;display:inline-block;"></span>正常
+              </span>
+              <span style="font-size:13px;font-weight:600;color:#722ED1;">15 个</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);">
+                <span style="width:8px;height:8px;border-radius:2px;background:#FAAD14;display:inline-block;"></span>维保中
+              </span>
+              <span style="font-size:13px;font-weight:600;color:var(--warning);">2 个</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);">
+                <span style="width:8px;height:8px;border-radius:2px;background:#FF4D4F;display:inline-block;"></span>故障
+              </span>
+              <span style="font-size:13px;font-weight:600;color:var(--error);">1 个</span>
+            </div>
+          </div>
+        </div>
+        <!-- 格口使用率 -->
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+            <span style="font-size:12px;color:var(--text-secondary);font-weight:500;">格口使用情况</span>
+            <span style="font-size:12px;color:var(--text-secondary);">共 <strong style="color:var(--text-primary);">540</strong> 格</span>
+          </div>
+          <div>
+            <div class="flex justify-between" style="margin-bottom:5px;">
+              <span class="text-sm">已占用</span>
+              <span style="font-size:13px;font-weight:600;color:#722ED1;">312 格 (57.8%)</span>
+            </div>
+            <div class="progress"><div class="progress-bar" style="width:57.8%;background:#722ED1;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between" style="margin-bottom:5px;">
+              <span class="text-sm">空闲可用</span>
+              <span style="font-size:13px;font-weight:600;color:var(--success);">228 格 (42.2%)</span>
+            </div>
+            <div class="progress"><div class="progress-bar success" style="width:42.2%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 最新动态 -->
+    <div class="card" style="display:flex;flex-direction:column;">
+      <div class="card-header">
+        <span class="card-title">最新动态</span>
+        <button class="btn btn-sm btn-default">查看全部</button>
+      </div>
+      <div class="card-body" style="padding:0;flex:1;overflow:hidden;">
+        <div class="activity-list2">
+
+          <div class="act2-item">
+            <div class="act2-icon" style="background:rgba(82,196,26,0.12);">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52C41A" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div class="act2-body">
+              <span class="act2-tag" style="background:rgba(82,196,26,0.1);color:#52C41A;">配送完成</span>
+              <span class="act2-text"><strong>UAV-012</strong> 完成任务 #T20260317-1286</span>
+            </div>
+            <span class="act2-time">刚刚</span>
+          </div>
+
+          <div class="act2-item">
+            <div class="act2-icon" style="background:rgba(250,173,20,0.12);">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FAAD14" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </div>
+            <div class="act2-body">
+              <span class="act2-tag" style="background:rgba(250,173,20,0.1);color:#FAAD14;">电量告警</span>
+              <span class="act2-text"><strong>UAV-008</strong> 低于20%，已返站充电</span>
+            </div>
+            <span class="act2-time">3分钟前</span>
+          </div>
+
+          <div class="act2-item">
+            <div class="act2-icon" style="background:rgba(22,119,255,0.1);">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1677FF" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="act2-body">
+              <span class="act2-tag" style="background:rgba(22,119,255,0.1);color:#1677FF;">路线申请</span>
+              <span class="act2-text"><strong>#R-2026-045</strong> 待审批 · 李明</span>
+            </div>
+            <span class="act2-time">8分钟前</span>
+          </div>
+
+          <div class="act2-item">
+            <div class="act2-icon" style="background:rgba(82,196,26,0.12);">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#52C41A" stroke-width="2.5"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg>
+            </div>
+            <div class="act2-body">
+              <span class="act2-tag" style="background:rgba(82,196,26,0.1);color:#52C41A;">自检完成</span>
+              <span class="act2-text"><strong>CAB-023</strong> 金鸡湖站，状态正常</span>
+            </div>
+            <span class="act2-time">15分钟前</span>
+          </div>
+
+          <div class="act2-item">
+            <div class="act2-icon" style="background:rgba(255,77,79,0.1);">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FF4D4F" stroke-width="2.5"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </div>
+            <div class="act2-body">
+              <span class="act2-tag" style="background:rgba(255,77,79,0.1);color:#FF4D4F;">维保到期</span>
+              <span class="act2-text"><strong>UAV-019</strong> 请及时安排维保工单</span>
+            </div>
+            <span class="act2-time">32分钟前</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  无人机数据
+// ============================================================
+const droneData = [
+  { id: 'UAV-012', status: '配送中', statusColor: '#52C41A', model: 'DJI M30T', battery: '78%', speed: '12m/s', altitude: '120m', task: '#T20260317-1286', dest: '独墅湖收货柜A2', lat: 31.3089, lng: 120.5953 },
+  { id: 'UAV-007', status: '配送中', statusColor: '#52C41A', model: 'DJI M30T', battery: '62%', speed: '10m/s', altitude: '100m', task: '#T20260317-1201', dest: '金鸡湖收货柜B1', lat: 31.2989, lng: 120.6053 },
+  { id: 'UAV-003', status: '配送中', statusColor: '#52C41A', model: 'EHang 216', battery: '85%', speed: '14m/s', altitude: '150m', task: '#T20260317-1098', dest: '星海广场收货柜C3', lat: 31.3189, lng: 120.5753 },
+  { id: 'UAV-015', status: '待机中', statusColor: '#36BFFD', model: 'DJI M30T', battery: '100%', speed: '0m/s', altitude: '0m', task: '—', dest: '湖东基站', lat: 31.2889, lng: 120.6153 },
+  { id: 'UAV-021', status: '配送中', statusColor: '#52C41A', model: 'EHang 216', battery: '55%', speed: '11m/s', altitude: '110m', task: '#T20260317-1180', dest: '东环路收货柜A1', lat: 31.3289, lng: 120.5653 },
+  { id: 'UAV-008', status: '电量告警', statusColor: '#FAAD14', model: 'DJI M30T', battery: '18%', speed: '8m/s', altitude: '80m', task: '返航中', dest: '科教创新基站', lat: 31.2789, lng: 120.6253 },
+  { id: 'UAV-005', status: '配送中', statusColor: '#52C41A', model: 'EHang 216', battery: '71%', speed: '13m/s', altitude: '130m', task: '#T20260317-1150', dest: '园区大道收货柜D2', lat: 31.3129, lng: 120.5553 },
+  { id: 'UAV-018', status: '配送中', statusColor: '#52C41A', model: 'DJI M30T', battery: '90%', speed: '15m/s', altitude: '140m', task: '#T20260317-1260', dest: '工业园南收货柜E1', lat: 31.2929, lng: 120.6353 }
+];
+
+// ============================================================
+//  智能柜数据
+// ============================================================
+const cabinetData = [
+  { id: 'CAB-001', name: '独墅湖站', status: '正常', statusColor: '#722ED1', total: '30', used: '18', free: '12', temp: '24°C', last: '3分钟前', lat: 31.3039, lng: 120.5903 },
+  { id: 'CAB-005', name: '金鸡湖站', status: '正常', statusColor: '#722ED1', total: '30', used: '22', free: '8', temp: '23°C', last: '1分钟前', lat: 31.2939, lng: 120.6003 },
+  { id: 'CAB-009', name: '星海广场站', status: '正常', statusColor: '#722ED1', total: '30', used: '15', free: '15', temp: '25°C', last: '5分钟前', lat: 31.3139, lng: 120.5803 },
+  { id: 'CAB-003', name: '园区大道站', status: '故障', statusColor: '#FF4D4F', total: '30', used: '0', free: '0', temp: '—', last: '已离线32分钟', lat: 31.2839, lng: 120.6203 },
+  { id: 'CAB-011', name: '湖东站', status: '维保中', statusColor: '#FAAD14', total: '30', used: '0', free: '0', temp: '22°C', last: '维保开始于09:15', lat: 31.3239, lng: 120.5703 },
+  { id: 'CAB-002', name: '科教创新站', status: '正常', statusColor: '#722ED1', total: '30', used: '10', free: '20', temp: '24°C', last: '2分钟前', lat: 31.2739, lng: 120.6103 },
+  { id: 'CAB-014', name: '工业园南站', status: '正常', statusColor: '#722ED1', total: '30', used: '26', free: '4', temp: '26°C', last: '刚刚', lat: 31.3079, lng: 120.5503 },
+  { id: 'CAB-018', name: '东环路站', status: '正常', statusColor: '#722ED1', total: '30', used: '14', free: '16', temp: '23°C', last: '8分钟前', lat: 31.2679, lng: 120.6303 }
+];
+
+let map;
+let droneMarkers = null;
+let cabinetMarkers = null;
+let showDroneLayer = true;
+let showCabinetLayer = true;
+
+// ============================================================
+//  初始化地图
+// ============================================================
+function initMap() {
+  console.log('开始初始化地图...');
+
+  // 检查TMap是否加载
+  if (typeof TMap === 'undefined') {
+    console.error('腾讯地图API未加载,等待API加载...');
+    const mapEl = document.getElementById('txMap');
+    if (mapEl) {
+      mapEl.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4f;font-size:14px;"><div>正在加载地图API...</div></div>';
+    }
+
+    // 等待TMap加载完成
+    const checkTMap = setInterval(() => {
+      if (typeof TMap !== 'undefined') {
+        clearInterval(checkTMap);
+        console.log('腾讯地图API加载完成');
+        createMap();
+      }
+    }, 200);
+
+    // 超时检测
+    setTimeout(() => {
+      if (typeof TMap === 'undefined') {
+        clearInterval(checkTMap);
+        console.error('腾讯地图API加载超时');
+        if (mapEl) {
+          mapEl.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4f;font-size:14px;">地图API加载失败,请检查网络连接或刷新页面重试<br><small>如果使用了广告拦截器,请允许加载map.qq.com</small></div>';
+        }
+      }
+    }, 10000);
+
+    return;
+  }
+
+  createMap();
+}
+
+// ============================================================
+//  创建地图
+// ============================================================
+function createMap() {
+  console.log('创建地图实例...');
+
+  try {
+    // 初始化地图 - 苏州中心点
+    map = new TMap.Map('txMap', {
+      center: new TMap.LatLng(31.2989, 120.5853),
+      zoom: 13,
+      viewMode: '2D'
+    });
+
+    console.log('地图创建成功');
+
+    // 添加无人机标记
+    addDroneMarkers();
+    
+    // 添加智能柜标记
+    addCabinetMarkers();
+    
+    // 初始化地图点击事件
+    initMapClickHandler();
+
+  } catch (error) {
+    console.error('地图初始化失败:', error);
+    const mapEl = document.getElementById('txMap');
+    if (mapEl) {
+      mapEl.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4f;font-size:14px;">地图初始化失败: ' + error.message + '</div>';
+    }
+  }
+}
+
+// ============================================================
+//  添加无人机标记
+// ============================================================
+function addDroneMarkers() {
+  if (!map || droneData.length === 0) return;
+
+  const geometries = droneData.map(drone => ({
+    id: drone.id,
+    position: new TMap.LatLng(drone.lat, drone.lng),
+    properties: {
+      ...drone
+    }
+  }));
+
+  droneMarkers = new TMap.MultiMarker({
+    map: map,
+    styles: {
+      'active': new TMap.MarkerStyle({
+        width: 24,
+        height: 24,
+        anchor: { x: 12, y: 12 },
+        src: getDroneIcon('#52C41A')
+      }),
+      'standby': new TMap.MarkerStyle({
+        width: 24,
+        height: 24,
+        anchor: { x: 12, y: 12 },
+        src: getDroneIcon('#36BFFD')
+      }),
+      'warning': new TMap.MarkerStyle({
+        width: 24,
+        height: 24,
+        anchor: { x: 12, y: 12 },
+        src: getDroneIcon('#FAAD14')
+      })
+    },
+    geometries: geometries.map(g => ({
+      ...g,
+      styleId: getDroneStyleId(g.properties.status)
+    }))
+  });
+
+  // 添加点击事件
+  droneMarkers.on('click', (evt) => {
+    console.log('无人机标记被点击:', evt);
+    const geometry = evt.geometry || evt;
+    const drone = geometry.properties;
+    const position = geometry.position || new TMap.LatLng(drone.lat, drone.lng);
+    if (drone) {
+      showDronePopup(drone, position);
+    }
+  });
+
+  // 添加悬停效果
+  droneMarkers.on('mouseover', () => {
+    document.body.style.cursor = 'pointer';
+  });
+  droneMarkers.on('mouseout', () => {
+    document.body.style.cursor = 'default';
+  });
+}
+
+// ============================================================
+//  获取无人机样式ID
+// ============================================================
+function getDroneStyleId(status) {
+  if (status === '配送中') return 'active';
+  if (status === '待机中') return 'standby';
+  return 'warning';
+}
+
+// ============================================================
+//  添加智能柜标记
+// ============================================================
+function addCabinetMarkers() {
+  if (!map || cabinetData.length === 0) return;
+
+  const geometries = cabinetData.map(cabinet => ({
+    id: cabinet.id,
+    position: new TMap.LatLng(cabinet.lat, cabinet.lng),
+    properties: {
+      ...cabinet
+    }
+  }));
+
+  cabinetMarkers = new TMap.MultiMarker({
+    map: map,
+    styles: {
+      'normal': new TMap.MarkerStyle({
+        width: 20,
+        height: 20,
+        anchor: { x: 10, y: 10 },
+        src: getCabinetIcon('#722ED1')
+      }),
+      'fault': new TMap.MarkerStyle({
+        width: 20,
+        height: 20,
+        anchor: { x: 10, y: 10 },
+        src: getCabinetIcon('#FF4D4F')
+      }),
+      'maintain': new TMap.MarkerStyle({
+        width: 20,
+        height: 20,
+        anchor: { x: 10, y: 10 },
+        src: getCabinetIcon('#FAAD14')
+      })
+    },
+    geometries: geometries.map(g => ({
+      ...g,
+      styleId: getCabinetStyleId(g.properties.status)
+    }))
+  });
+
+  // 添加点击事件
+  cabinetMarkers.on('click', (evt) => {
+    console.log('智能柜标记被点击:', evt);
+    const geometry = evt.geometry || evt;
+    const cabinet = geometry.properties;
+    const position = geometry.position || new TMap.LatLng(cabinet.lat, cabinet.lng);
+    if (cabinet) {
+      showCabinetPopup(cabinet, position);
+    }
+  });
+
+  // 添加悬停效果
+  cabinetMarkers.on('mouseover', () => {
+    document.body.style.cursor = 'pointer';
+  });
+  cabinetMarkers.on('mouseout', () => {
+    document.body.style.cursor = 'default';
+  });
+}
+
+// ============================================================
+//  获取智能柜样式ID
+// ============================================================
+function getCabinetStyleId(status) {
+  if (status === '正常') return 'normal';
+  if (status === '故障') return 'fault';
+  return 'maintain';
+}
+
+// ============================================================
+//  获取无人机图标
+// ============================================================
+function getDroneIcon(color) {
+  const svg = `<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="12" cy="12" r="10" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2"/>
+    <circle cx="12" cy="12" r="6" fill="${color}"/>
+  </svg>`;
+  return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+}
+
+// ============================================================
+//  获取智能柜图标
+// ============================================================
+function getCabinetIcon(color) {
+  const svg = `<svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <rect x="4" y="4" width="16" height="16" rx="3" fill="${color}" stroke="white" stroke-width="2"/>
+    <circle cx="12" cy="12" r="3" fill="white"/>
+  </svg>`;
+  return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+}
+
+// ============================================================
+//  显示无人机气泡
+// ============================================================
+function showDronePopup(drone, position) {
+  console.log('显示无人机气泡:', drone.id, position);
+  closePopup();
+  
+  const batteryColor = parseInt(drone.battery) < 30 ? '#FF4D4F' : parseInt(drone.battery) < 60 ? '#FAAD14' : '#52C41A';
+  
+  const html = `
+    <div class="popup-header">
+      <span class="popup-title">🚁 ${drone.id}</span>
+      <span class="popup-badge" style="background:${drone.statusColor}22;color:${drone.statusColor};">${drone.status}</span>
+      <button class="popup-close" onclick="event.stopPropagation();closePopup()">×</button>
+    </div>
+    <div class="popup-body">
+      <div class="popup-row"><span class="popup-label">机型</span><span class="popup-value">${drone.model}</span></div>
+      <div class="popup-row"><span class="popup-label">电量</span><span class="popup-value" style="color:${batteryColor};">🔋 ${drone.battery}</span></div>
+      <div class="popup-row"><span class="popup-label">飞行速度</span><span class="popup-value">${drone.speed}</span></div>
+      <div class="popup-row"><span class="popup-label">飞行高度</span><span class="popup-value">${drone.altitude}</span></div>
+      <div class="popup-row"><span class="popup-label">当前任务</span><span class="popup-value" style="color:var(--primary);">${drone.task}</span></div>
+      <div class="popup-row"><span class="popup-label">目的地</span><span class="popup-value">${drone.dest}</span></div>
+    </div>
+  `;
+
+  const popup = document.createElement('div');
+  popup.className = 'map-popup';
+  popup.id = 'activePopup';
+  popup.innerHTML = html;
+  
+  document.getElementById('mapContainer').appendChild(popup);
+  
+  // 将地图坐标转换为像素坐标
+  try {
+    const pixel = map.latLngToPixel(position);
+    console.log('像素坐标:', pixel);
+    popup.style.left = pixel.x + 'px';
+    popup.style.top = (pixel.y - 15) + 'px';
+  } catch (e) {
+    console.error('坐标转换失败:', e);
+    // 使用默认位置
+    popup.style.left = '50%';
+    popup.style.top = '50%';
+  }
+  
+  // 阻止气泡点击事件冒泡
+  popup.addEventListener('click', function(e) {
+    e.stopPropagation();
+  });
+  
+  console.log('气泡已添加到DOM');
+}
+
+// ============================================================
+//  显示智能柜气泡
+// ============================================================
+function showCabinetPopup(cabinet, position) {
+  console.log('显示智能柜气泡:', cabinet.id, position);
+  closePopup();
+  
+  const usedPct = parseInt(cabinet.total) > 0 ? Math.round(parseInt(cabinet.used) / parseInt(cabinet.total) * 100) : 0;
+  
+  const html = `
+    <div class="popup-header">
+      <span class="popup-title">📦 ${cabinet.id}</span>
+      <span class="popup-badge" style="background:${cabinet.statusColor}22;color:${cabinet.statusColor};">${cabinet.status}</span>
+      <button class="popup-close" onclick="event.stopPropagation();closePopup()">×</button>
+    </div>
+    <div class="popup-body">
+      <div class="popup-row"><span class="popup-label">站点名称</span><span class="popup-value">${cabinet.name}</span></div>
+      <div class="popup-row"><span class="popup-label">格口总数</span><span class="popup-value">${cabinet.total} 格</span></div>
+      <div class="popup-row"><span class="popup-label">已占用</span><span class="popup-value" style="color:#722ED1;">${cabinet.used} 格 (${usedPct}%)</span></div>
+      <div class="popup-row"><span class="popup-label">空闲</span><span class="popup-value" style="color:#52C41A;">${cabinet.free} 格</span></div>
+      <div class="popup-row"><span class="popup-label">机柜温度</span><span class="popup-value">${cabinet.temp}</span></div>
+      <div class="popup-row"><span class="popup-label">最后上报</span><span class="popup-value">${cabinet.last}</span></div>
+    </div>
+  `;
+
+  const popup = document.createElement('div');
+  popup.className = 'map-popup';
+  popup.id = 'activePopup';
+  popup.innerHTML = html;
+  
+  document.getElementById('mapContainer').appendChild(popup);
+  
+  // 将地图坐标转换为像素坐标
+  try {
+    const pixel = map.latLngToPixel(position);
+    console.log('像素坐标:', pixel);
+    popup.style.left = pixel.x + 'px';
+    popup.style.top = (pixel.y - 15) + 'px';
+  } catch (e) {
+    console.error('坐标转换失败:', e);
+    // 使用默认位置
+    popup.style.left = '50%';
+    popup.style.top = '50%';
+  }
+  
+  // 阻止气泡点击事件冒泡
+  popup.addEventListener('click', function(e) {
+    e.stopPropagation();
+  });
+  
+  console.log('气泡已添加到DOM');
+}
+
+// ============================================================
+//  关闭气泡
+// ============================================================
+function closePopup() {
+  const p = document.getElementById('activePopup');
+  if (p) p.remove();
+}
+
+// ============================================================
+//  图层过滤
+// ============================================================
+function toggleLayer(btn, layer) {
+  btn.classList.toggle('active');
+  
+  if (layer === 'drone') {
+    showDroneLayer = btn.classList.contains('active');
+    if (droneMarkers) {
+      droneMarkers.setMap(showDroneLayer ? map : null);
+    }
+  } else if (layer === 'cabinet') {
+    showCabinetLayer = btn.classList.contains('active');
+    if (cabinetMarkers) {
+      cabinetMarkers.setMap(showCabinetLayer ? map : null);
+    }
+  }
+}
+
+// ============================================================
+//  全屏切换
+// ============================================================
+let isFullscreen = false;
+function toggleFullscreen() {
+  const card = document.getElementById('mapCard');
+  const icon = document.getElementById('fsIcon');
+  isFullscreen = !isFullscreen;
+  if (isFullscreen) {
+    card.classList.add('is-fullscreen');
+    icon.innerHTML = '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>';
+    document.body.style.overflow = 'hidden';
+    // 地图需要重新调整大小
+    setTimeout(() => {
+      if (map) map.resize();
+    }, 100);
+  } else {
+    card.classList.remove('is-fullscreen');
+    icon.innerHTML = '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>';
+    document.body.style.overflow = '';
+    setTimeout(() => {
+      if (map) map.resize();
+    }, 100);
+  }
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && isFullscreen) toggleFullscreen(); });
+
+// ============================================================
+//  地图操作
+// ============================================================
+function mapZoomIn() {
+  if (map) map.setZoom(map.getZoom() + 1);
+}
+
+function mapZoomOut() {
+  if (map) map.setZoom(map.getZoom() - 1);
+}
+
+// ============================================================
+//  页面加载完成后初始化
+// ============================================================
+window.onload = function() {
+  console.log('业务驾驶舱页面加载中...');
+  try {
+    initMap();
+    console.log('地图初始化完成');
+  } catch (error) {
+    console.error('初始化错误:', error);
+  }
+};
+
+// 点击地图空白处关闭气泡 - 使用地图的点击事件
+function initMapClickHandler() {
+  if (map) {
+    map.on('click', function() {
+      closePopup();
+    });
+  }
+}
+</script>
+</body>
+</html>

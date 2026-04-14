@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>智能柜维保管理</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<style>
+/* 执行计划相关样式 */
+.schedule-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.sched-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: all .2s; font-size: 13px; color: var(--text-secondary); background: #fff; }
+.sched-tab:hover { border-color: var(--primary); color: var(--primary); }
+.sched-tab.active { border-color: var(--primary); background: rgba(22,119,255,0.06); color: var(--primary); font-weight: 600; }
+.sched-icon { font-size: 15px; }
+
+.sched-params { display: none; }
+.sched-params.visible { display: block; animation: fadeIn .2s; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+
+.input-with-unit { position: relative; display: flex; align-items: center; }
+.input-with-unit input { padding-right: 48px; }
+.input-unit { position: absolute; right: 10px; font-size: 12px; color: var(--text-secondary); pointer-events: none; }
+
+.monthday-grid { display: grid; grid-template-columns: repeat(7,1fr); gap: 6px; }
+.monthday-item { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; transition: all .15s; color: var(--text-secondary); }
+.monthday-item:hover { border-color: var(--primary); color: var(--primary); }
+.monthday-item.selected { background: var(--primary); border-color: var(--primary); color: #fff; }
+.monthday-item.dim { opacity: 0.35; pointer-events: none; }
+
+.sched-preview { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #F8FAFF; border-radius: 8px; font-size: 12px; color: var(--text-secondary); }
+.sched-preview-icon { font-size: 15px; }
+
+/* 维保工单详情弹窗 */
+.cab-wo-modal { width: 700px; padding: 0; overflow: hidden; border-radius: var(--radius-lg); }
+
+/* 头部 */
+.cab-wo-head { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-bottom: 1px solid var(--border); background: #F8FAFF; }
+.cab-wo-icon { width: 44px; height: 44px; background: linear-gradient(135deg,#1677FF,#36BFFD); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; box-shadow: 0 4px 10px rgba(22,119,255,0.2); }
+.cab-wo-title-wrap { flex: 1; }
+.cab-wo-id { font-size: 13px; color: var(--text-secondary); margin-bottom: 2px; }
+.cab-wo-title { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.cab-wo-status-wrap { display: flex; align-items: center; }
+.cab-wo-status { font-size: 13px; padding: 5px 12px; border-radius: 6px; }
+
+/* Tab */
+.cab-wo-tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 20px; background: #fff; }
+.cab-wo-tab { padding: 12px 16px; font-size: 13px; cursor: pointer; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all .2s; }
+.cab-wo-tab:hover { color: var(--text-primary); }
+.cab-wo-tab.active { color: var(--primary); font-weight: 600; border-bottom-color: var(--primary); }
+
+/* 面板 */
+.cab-wo-panels { padding: 0; }
+.cab-wo-panel { display: none; padding: 20px 20px 0; max-height: 420px; overflow-y: auto; }
+.cab-wo-panel.active { display: block; }
+
+/* 信息网格 */
+.cab-wo-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+.cab-wo-info-item { background: var(--bg-base); border-radius: 8px; padding: 10px 12px; }
+.cab-wo-label { font-size: 11px; color: var(--text-secondary); margin-bottom: 3px; }
+.cab-wo-val { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+
+/* 区块 */
+.cab-wo-section { margin-bottom: 16px; }
+.cab-wo-section-title { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.cab-wo-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.6; background: var(--bg-base); border-radius: 8px; padding: 10px 12px; }
+.cab-wo-note { font-style: italic; }
+
+/* 警告框 */
+.cab-wo-alert { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 16px; font-size: 12px; padding: 10px 12px; }
+
+/* 时间轴 */
+.cab-wo-timeline { position: relative; padding-left: 22px; }
+.cab-wo-timeline::before { content: ''; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; background: var(--border); }
+.cab-wo-tl-item { position: relative; padding-bottom: 18px; }
+.cab-wo-tl-item:last-child { padding-bottom: 0; }
+.cab-wo-tl-dot { position: absolute; left: -17px; top: 3px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 2px currentColor; background: #fff; }
+.cab-wo-tl-dot-success { color: var(--success); background: var(--success); border-color: #fff; }
+.cab-wo-tl-dot-pulse { color: var(--warning); background: #fff; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(250,173,20,0.4); } 70% { box-shadow: 0 0 0 6px rgba(250,173,20,0); } }
+.cab-wo-tl-main { padding-left: 8px; }
+.cab-wo-tl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.cab-wo-tl-time { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.cab-wo-tl-tag { font-size: 10px; padding: 2px 6px; }
+.cab-wo-tl-body { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.cab-wo-tl-body-pending { font-style: italic; }
+.cab-wo-tl-item-current .cab-wo-tl-body { color: var(--warning); }
+
+/* 操作日志 */
+.cab-wo-log-list { }
+.cab-wo-log-item { display: flex; gap: 12px; padding-bottom: 14px; border-bottom: 1px dashed var(--border-light); margin-bottom: 14px; }
+.cab-wo-log-item:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+.cab-wo-log-time { font-size: 12px; color: var(--text-secondary); white-space: nowrap; width: 100px; flex-shrink: 0; padding-top: 1px; }
+.cab-wo-log-content { flex: 1; }
+.cab-wo-log-action { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
+.cab-wo-log-detail { font-size: 12px; color: var(--text-secondary); }
+
+/* Footer */
+.cab-wo-footer { border-top: 1px solid var(--border); padding: 14px 20px; }
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper">
+  <div class="page-header flex justify-between items-center">
+    <div>
+      <div class="page-title">智能柜维保管理</div>
+      <div class="page-desc">智能柜站点巡检、故障维修与定期保养计划管理</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default">批量巡检</button>
+      <button class="btn btn-primary" onclick="openCabDrawer()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建工单
+      </button>
+    </div>
+  </div>
+
+  <div class="stat-grid mb-5">
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">本月维保工单</span></div>
+      <div class="stat-card-value">35</div>
+      <div class="text-sm text-muted">完成 27 单</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">进行中</span></div>
+      <div class="stat-card-value" style="color:var(--warning);">8</div>
+      <div class="text-sm text-muted">3 站离线维修</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">本月巡检次数</span></div>
+      <div class="stat-card-value">144</div>
+      <div class="stat-card-trend trend-up">每站 3次/月</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">格口故障率</span></div>
+      <div class="stat-card-value" style="color:var(--success);">0.3%</div>
+      <div class="stat-card-trend trend-up">↓ 行业优秀</div>
+    </div>
+  </div>
+
+  <!-- 巡检计划进度 -->
+  <div class="card mb-5">
+    <div class="card-header">
+      <span class="card-title">本月巡检计划进度</span>
+      <div class="flex gap-2">
+        <span class="tag tag-success">已完成 39 站</span>
+        <span class="tag tag-warning">未完成 9 站</span>
+      </div>
+    </div>
+    <div class="card-body">
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;">
+        <div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">朝阳区 (12站)</div>
+          <div class="progress"><div class="progress-bar success" style="width:92%;"></div></div>
+          <div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">已完成 11/12</div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">海淀区 (10站)</div>
+          <div class="progress"><div class="progress-bar success" style="width:100%;"></div></div>
+          <div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">已完成 10/10</div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">东城区 (8站)</div>
+          <div class="progress"><div class="progress-bar warning" style="width:75%;"></div></div>
+          <div style="font-size:11px;color:var(--warning);margin-top:3px;">已完成 6/8</div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">西城区 (9站)</div>
+          <div class="progress"><div class="progress-bar success" style="width:89%;"></div></div>
+          <div style="font-size:11px;color:var(--text-secondary);margin-top:3px;">已完成 8/9</div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">丰台区 (9站)</div>
+          <div class="progress"><div class="progress-bar warning" style="width:44%;"></div></div>
+          <div style="font-size:11px;color:var(--warning);margin-top:3px;">已完成 4/9</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab(this)">全部工单</div>
+    <div class="tab" onclick="switchTab(this)">故障维修 <span class="tag tag-error" style="padding:1px 6px;margin-left:4px;">5</span></div>
+    <div class="tab" onclick="switchTab(this)">定期巡检</div>
+    <div class="tab" onclick="switchTab(this)">软件升级</div>
+    <div class="tab" onclick="switchTab(this)">已完成</div>
+  </div>
+
+  <div class="search-bar mb-4">
+    <div class="search-input-wrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input class="search-input" type="text" placeholder="搜索工单号、站点名称…"/>
+    </div>
+    <div class="filter-group">
+      <select class="form-control" style="width:auto;padding:6px 10px;">
+        <option>全部区域</option>
+        <option>朝阳区</option>
+        <option>海淀区</option>
+        <option>东城区</option>
+        <option>西城区</option>
+        <option>丰台区</option>
+      </select>
+      <select class="form-control" style="width:auto;padding:6px 10px;">
+        <option>全部状态</option>
+        <option>待处理</option>
+        <option>进行中</option>
+        <option>已完成</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>工单编号</th>
+            <th>站点</th>
+            <th>工单类型</th>
+            <th>故障描述/维保内容</th>
+            <th>优先级</th>
+            <th>负责人</th>
+            <th>上报时间</th>
+            <th>计划完成</th>
+            <th>状态</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>CW-2026-035</strong></td>
+            <td>CAB-003<br/><span class="text-sm text-muted">东城王府井C站</span></td>
+            <td><span class="tag tag-error">故障维修</span></td>
+            <td>设备断网，无法远程连接</td>
+            <td><span class="tag tag-error">紧急</span></td>
+            <td>陈磊</td>
+            <td>2026-03-17 07:00</td>
+            <td>2026-03-17 16:00</td>
+            <td><span class="tag tag-info">进行中</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('cabMoDetailModal')">详情</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>CW-2026-034</strong></td>
+            <td>CAB-005<br/><span class="text-sm text-muted">丰台南苑E站</span></td>
+            <td><span class="tag tag-error">故障维修</span></td>
+            <td>E-03格口门锁卡死，无法开启</td>
+            <td><span class="tag tag-error">高</span></td>
+            <td>孙浩</td>
+            <td>2026-03-17 09:15</td>
+            <td>2026-03-17 18:00</td>
+            <td><span class="tag tag-warning">待处理</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('cabMoDetailModal')">详情</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>CW-2026-033</strong></td>
+            <td>CAB-001<br/><span class="text-sm text-muted">朝阳三里屯A站</span></td>
+            <td><span class="tag tag-info">定期巡检</span></td>
+            <td>3月第二次常规巡检，检查门锁、传感器、清洁</td>
+            <td><span class="tag tag-default">普通</span></td>
+            <td>王浩</td>
+            <td>2026-03-15</td>
+            <td>2026-03-15</td>
+            <td><span class="tag tag-success">已完成</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('cabMoDetailModal')">详情</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>CW-2026-032</strong></td>
+            <td>CAB-002<br/><span class="text-sm text-muted">海淀中关村B站</span></td>
+            <td><span class="tag tag-default">软件升级</span></td>
+            <td>终端固件升级至 v2.3.1</td>
+            <td><span class="tag tag-default">低</span></td>
+            <td>刘倩</td>
+            <td>2026-03-14</td>
+            <td>2026-03-14</td>
+            <td><span class="tag tag-success">已完成</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('cabMoDetailModal')">详情</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>CW-2026-031</strong></td>
+            <td>CAB-012<br/><span class="text-sm text-muted">海淀学院路站</span></td>
+            <td><span class="tag tag-warning">零件更换</span></td>
+            <td>摄像头模组损坏，更换备件</td>
+            <td><span class="tag tag-warning">高</span></td>
+            <td>陈磊</td>
+            <td>2026-03-16</td>
+            <td>2026-03-17</td>
+            <td><span class="tag tag-info">进行中</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="showModal('cabMoDetailModal')">详情</button></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card-body" style="padding-top:0;">
+      <div class="pagination">
+        <span class="pagination-info">共 35 条，第 1/7 页</span>
+        <div class="pagination-btns">
+          <button class="page-btn">‹</button>
+          <button class="page-btn active">1</button>
+          <button class="page-btn">2</button>
+          <button class="page-btn">3</button>
+          <button class="page-btn">›</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================================================================
+     新建智能柜维保工单 — 右侧抽屉
+================================================================ -->
+<div class="drawer-overlay" id="cabCreateDrawer" onclick="onCabDrawerBgClick(event)">
+  <div class="drawer">
+
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/><line x1="15" y1="9" x2="15" y2="21"/></svg>
+        新建智能柜维保工单
+        <span class="drawer-title-badge" id="cab-auto-id">编号自动生成</span>
+      </div>
+      <button class="drawer-close" onclick="closeCabDrawer()">×</button>
+    </div>
+
+    <div class="drawer-body">
+
+      <!-- ① 站点选择 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          选择站点
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">站点 <span class="required">*</span></label>
+          <select class="form-control" id="cab-site" onchange="onSiteChange(this)">
+            <option value="">— 选择站点 —</option>
+            <option value="CAB-001" data-area="朝阳区" data-addr="三里屯A站" data-boxes="48" data-status="正常" data-last="2026-03-01">CAB-001 — 朝阳三里屯A站</option>
+            <option value="CAB-002" data-area="海淀区" data-addr="中关村B站" data-boxes="60" data-status="正常" data-last="2026-03-05">CAB-002 — 海淀中关村B站</option>
+            <option value="CAB-003" data-area="东城区" data-addr="王府井C站" data-boxes="36" data-status="离线" data-last="2026-03-10">CAB-003 — 东城王府井C站</option>
+            <option value="CAB-004" data-area="西城区" data-addr="西单D站" data-boxes="48" data-status="正常" data-last="2026-02-28">CAB-004 — 西城西单D站</option>
+            <option value="CAB-005" data-area="丰台区" data-addr="南苑E站" data-boxes="60" data-status="告警" data-last="2026-03-08">CAB-005 — 丰台南苑E站</option>
+            <option value="CAB-012" data-area="海淀区" data-addr="学院路站" data-boxes="48" data-status="正常" data-last="2026-03-12">CAB-012 — 海淀学院路站</option>
+          </select>
+          <!-- 站点信息卡 -->
+          <div class="drone-info-card" id="cab-site-card">
+            <div class="drone-info-item"><div class="drone-info-label">所在区域</div><div class="drone-info-val" id="cab-di-area">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">当前状态</div><div class="drone-info-val" id="cab-di-status">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">格口总数</div><div class="drone-info-val" id="cab-di-boxes">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">上次巡检</div><div class="drone-info-val" id="cab-di-last">—</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ② 工单类型 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          工单类型 <span class="required">*</span>
+        </div>
+        <div class="type-grid" id="cab-type-grid">
+          <div class="type-card" data-type="故障维修" onclick="selectCabType(this)">
+            <div class="type-card-icon">🔴</div>
+            <div class="type-card-label">故障维修</div>
+          </div>
+          <div class="type-card" data-type="定期巡检" onclick="selectCabType(this)">
+            <div class="type-card-icon">🔍</div>
+            <div class="type-card-label">定期巡检</div>
+          </div>
+          <div class="type-card" data-type="零件更换" onclick="selectCabType(this)">
+            <div class="type-card-icon">🔩</div>
+            <div class="type-card-label">零件更换</div>
+          </div>
+          <div class="type-card" data-type="软件升级" onclick="selectCabType(this)">
+            <div class="type-card-icon">💾</div>
+            <div class="type-card-label">软件升级</div>
+          </div>
+          <div class="type-card" data-type="网络恢复" onclick="selectCabType(this)">
+            <div class="type-card-icon">📡</div>
+            <div class="type-card-label">网络恢复</div>
+          </div>
+          <div class="type-card" data-type="清洁保养" onclick="selectCabType(this)">
+            <div class="type-card-icon">🧹</div>
+            <div class="type-card-label">清洁保养</div>
+          </div>
+        </div>
+        <div class="field-error" id="cab-err-type">请选择工单类型</div>
+      </div>
+
+      <!-- ③ 基本信息 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          基本信息
+        </div>
+        <!-- 优先级 -->
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">优先级 <span class="required">*</span></label>
+          <div class="prio-group" id="cab-prio">
+            <div class="prio-btn" data-val="低"  onclick="selectCabPrio(this)">低</div>
+            <div class="prio-btn active-normal" data-val="普通" onclick="selectCabPrio(this)">普通</div>
+            <div class="prio-btn" data-val="高"  onclick="selectCabPrio(this)">高</div>
+            <div class="prio-btn" data-val="紧急" onclick="selectCabPrio(this)" style="color:var(--error);">🔴 紧急</div>
+          </div>
+        </div>
+        <!-- 负责人 -->
+        <div class="form-group">
+          <label class="form-label">负责人 <span class="required">*</span></label>
+          <select class="form-control" id="cab-assignee">
+            <option value="">请选择</option>
+            <option>陈磊</option>
+            <option>孙浩</option>
+            <option>王浩</option>
+            <option>刘倩</option>
+            <option>赵强</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- ④ 执行计划 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          执行计划 <span class="required">*</span>
+        </div>
+
+        <!-- 3 种模式 Tab -->
+        <div class="schedule-tabs" id="cab-sched-tabs">
+          <div class="sched-tab active" data-mode="once" onclick="selectCabSchedMode(this)">
+            <span class="sched-icon">📅</span>单次执行
+          </div>
+          <div class="sched-tab" data-mode="interval" onclick="selectCabSchedMode(this)">
+            <span class="sched-icon">🔁</span>每隔 N 天
+          </div>
+          <div class="sched-tab" data-mode="monthly" onclick="selectCabSchedMode(this)">
+            <span class="sched-icon">📆</span>每月指定日
+          </div>
+        </div>
+
+        <!-- 单次执行 -->
+        <div class="sched-params visible" id="cab-sched-once">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">截止时间 <span class="required">*</span></label>
+            <input class="form-control" type="datetime-local" id="cab-deadline-once"/>
+          </div>
+        </div>
+
+        <!-- 每隔 N 天 -->
+        <div class="sched-params" id="cab-sched-interval">
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">首次执行时间 <span class="required">*</span></label>
+              <input class="form-control" type="date" id="cab-interval-first"/>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">间隔天数 <span class="required">*</span></label>
+              <div class="input-with-unit">
+                <input type="number" id="cab-interval-days" min="1" max="365" value="30"
+                  oninput="updateCabSchedPreview()"/>
+                <span class="input-unit">天 / 次</span>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">预计每次耗时</label>
+              <div class="input-with-unit">
+                <input type="number" id="cab-interval-dur" min="1" max="72" value="2"
+                  oninput="updateCabSchedPreview()"/>
+                <span class="input-unit">小时</span>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">到期提前提醒</label>
+              <div class="input-with-unit">
+                <input type="number" id="cab-interval-alert" min="0" max="30" value="2"
+                  oninput="updateCabSchedPreview()"/>
+                <span class="input-unit">天前</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 每月指定日 -->
+        <div class="sched-params" id="cab-sched-monthly">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">选择每月执行日期 <span class="required">*</span>
+              <span style="font-weight:400;color:var(--text-secondary);margin-left:4px;">（可多选）</span>
+            </label>
+            <div class="monthday-grid" id="cab-monthday-grid"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">执行时间</label>
+              <input class="form-control" type="time" id="cab-monthly-time" value="09:00"
+                oninput="updateCabSchedPreview()"/>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">预计耗时</label>
+              <div class="input-with-unit">
+                <input type="number" id="cab-monthly-dur" min="1" max="72" value="2"
+                  oninput="updateCabSchedPreview()"/>
+                <span class="input-unit">小时</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 预览摘要 -->
+        <div class="sched-preview" id="cab-sched-preview">
+          <span class="sched-preview-icon">💡</span>
+          <span id="cab-sched-preview-text"></span>
+        </div>
+      </div>
+
+      <!-- ⑤ 故障/维保描述 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          故障/维保描述 <span class="required">*</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <textarea class="form-control" id="cab-desc" rows="3"
+            placeholder="详细描述故障现象、触发条件或计划执行的维保项目…"
+            style="min-height:76px;"></textarea>
+          <div class="field-error" id="cab-err-desc">请填写描述</div>
+        </div>
+      </div>
+
+      <!-- ⑤ 备注 -->
+      <div class="form-section" style="padding-bottom:4px;">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          备注
+          <span style="font-size:11px;font-weight:400;color:var(--text-secondary);margin-left:auto;">选填</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <input class="form-control" id="cab-note" type="text" placeholder="其他补充说明"/>
+        </div>
+      </div>
+
+    </div><!-- /drawer-body -->
+
+    <div class="drawer-footer">
+      <span class="drawer-footer-hint" id="cab-err-tip" style="color:var(--error);"></span>
+      <button class="btn btn-default" onclick="closeCabDrawer()">取消</button>
+      <button class="btn btn-primary" onclick="submitCabWO()" style="min-width:88px;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+        创建工单
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 工单详情弹窗 -->
+<div class="modal-overlay" id="cabMoDetailModal">
+  <div class="modal cab-wo-modal">
+    <!-- 头部概览 -->
+    <div class="cab-wo-head">
+      <div class="cab-wo-icon">🔧</div>
+      <div class="cab-wo-title-wrap">
+        <div class="cab-wo-id">CW-2026-035</div>
+        <div class="cab-wo-title">故障维修 — CAB-003 东城王府井C站</div>
+      </div>
+      <div class="cab-wo-status-wrap">
+        <span class="tag tag-info cab-wo-status">进行中</span>
+      </div>
+    </div>
+
+    <!-- Tab 切换 -->
+    <div class="cab-wo-tabs">
+      <div class="cab-wo-tab active" onclick="switchCabWOTab(this,'cab-wo-info')">基本信息</div>
+      <div class="cab-wo-tab" onclick="switchCabWOTab(this,'cab-wo-progress')">处理进度</div>
+      <div class="cab-wo-tab" onclick="switchCabWOTab(this,'cab-wo-logs')">操作日志</div>
+    </div>
+
+    <!-- Tab 面板 -->
+    <div class="cab-wo-panels">
+      <!-- 基本信息 -->
+      <div class="cab-wo-panel active" id="cab-wo-info">
+        <div class="alert alert-warning cab-wo-alert">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+          <span>站点当前处于<strong>离线</strong>状态，配送已暂停</span>
+        </div>
+        <div class="cab-wo-info-grid">
+          <div class="cab-wo-info-item"><div class="cab-wo-label">工单编号</div><div class="cab-wo-val">CW-2026-035</div></div>
+          <div class="cab-wo-info-item"><div class="cab-wo-label">工单类型</div><div class="cab-wo-val"><span class="tag tag-error">故障维修</span></div></div>
+          <div class="cab-wo-info-item"><div class="cab-wo-label">优先级</div><div class="cab-wo-val"><span class="tag tag-error">🔴 紧急</span></div></div>
+          <div class="cab-wo-info-item"><div class="cab-wo-label">负责人</div><div class="cab-wo-val">陈磊</div></div>
+          <div class="cab-wo-info-item"><div class="cab-wo-label">上报时间</div><div class="cab-wo-val">2026-03-17 07:00</div></div>
+          <div class="cab-wo-info-item"><div class="cab-wo-label">截止时间</div><div class="cab-wo-val" style="color:var(--warning);">2026-03-17 16:00</div></div>
+        </div>
+        <div class="cab-wo-section">
+          <div class="cab-wo-section-title">故障/维保描述</div>
+          <div class="cab-wo-desc">设备断网，无法远程连接</div>
+        </div>
+        <div class="cab-wo-section">
+          <div class="cab-wo-section-title">备注</div>
+          <div class="cab-wo-desc cab-wo-note">离线超过 6 小时，需尽快处理</div>
+        </div>
+      </div>
+
+      <!-- 处理进度 -->
+      <div class="cab-wo-panel" id="cab-wo-progress">
+        <div class="cab-wo-timeline">
+          <div class="cab-wo-tl-item">
+            <div class="cab-wo-tl-dot cab-wo-tl-dot-success"></div>
+            <div class="cab-wo-tl-main">
+              <div class="cab-wo-tl-head">
+                <span class="cab-wo-tl-time">07:00</span>
+                <span class="cab-wo-tl-tag tag-success">已接单</span>
+              </div>
+              <div class="cab-wo-tl-body">系统告警：CAB-003 心跳超时，自动创建工单</div>
+            </div>
+          </div>
+          <div class="cab-wo-tl-item">
+            <div class="cab-wo-tl-dot cab-wo-tl-dot-success"></div>
+            <div class="cab-wo-tl-main">
+              <div class="cab-wo-tl-head">
+                <span class="cab-wo-tl-time">07:30</span>
+                <span class="cab-wo-tl-tag tag-info">处理中</span>
+              </div>
+              <div class="cab-wo-tl-body">陈磊接单，前往现场排查</div>
+            </div>
+          </div>
+          <div class="cab-wo-tl-item">
+            <div class="cab-wo-tl-dot cab-wo-tl-dot-success"></div>
+            <div class="cab-wo-tl-main">
+              <div class="cab-wo-tl-head">
+                <span class="cab-wo-tl-time">08:45</span>
+                <span class="cab-wo-tl-tag tag-info">处理中</span>
+              </div>
+              <div class="cab-wo-tl-body">现场确认：4G模块故障，已联系供应商准备备件</div>
+            </div>
+          </div>
+          <div class="cab-wo-tl-item cab-wo-tl-item-current">
+            <div class="cab-wo-tl-dot cab-wo-tl-dot-pulse"></div>
+            <div class="cab-wo-tl-main">
+              <div class="cab-wo-tl-head">
+                <span class="cab-wo-tl-time">进行中</span>
+                <span class="cab-wo-tl-tag tag-warning">待处理</span>
+              </div>
+              <div class="cab-wo-tl-body cab-wo-tl-body-pending">等待零件更换完成</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 操作日志 -->
+      <div class="cab-wo-panel" id="cab-wo-logs">
+        <div class="cab-wo-log-list">
+          <div class="cab-wo-log-item">
+            <div class="cab-wo-log-time">2026-03-17 08:45</div>
+            <div class="cab-wo-log-content">
+              <div class="cab-wo-log-action">更新工单进度</div>
+              <div class="cab-wo-log-detail">陈磊 更新状态：现场确认 4G 模块故障</div>
+            </div>
+          </div>
+          <div class="cab-wo-log-item">
+            <div class="cab-wo-log-time">2026-03-17 07:30</div>
+            <div class="cab-wo-log-content">
+              <div class="cab-wo-log-action">接单</div>
+              <div class="cab-wo-log-detail">陈磊 接收工单</div>
+            </div>
+          </div>
+          <div class="cab-wo-log-item">
+            <div class="cab-wo-log-time">2026-03-17 07:00</div>
+            <div class="cab-wo-log-content">
+              <div class="cab-wo-log-action">创建工单</div>
+              <div class="cab-wo-log-detail">系统自动创建 - 心跳超时告警</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-footer cab-wo-footer">
+      <button class="btn btn-default" onclick="hideModal('cabMoDetailModal')">关闭</button>
+      <button class="btn btn-primary">标记完成</button>
+    </div>
+  </div>
+</div>
+
+<script>
+function showModal(id){ document.getElementById(id).classList.add('show'); }
+function hideModal(id){ document.getElementById(id).classList.remove('show'); }
+function switchTab(el){ document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active')); el.classList.add('active'); }
+function switchCabWOTab(el,panelId){
+  document.querySelectorAll('.cab-wo-tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.cab-wo-panel').forEach(p=>p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById(panelId).classList.add('active');
+}
+document.querySelectorAll('.modal-overlay').forEach(o=>{ o.addEventListener('click',e=>{ if(e.target===o) o.classList.remove('show'); }); });
+
+/* ---- 抽屉 ---- */
+let cabCounter = 36;
+function genCabId(){ return 'CW-2026-0' + cabCounter; }
+function openCabDrawer(){
+  const now = new Date();
+  const pad = n=>String(n).padStart(2,'0');
+  const fmtDate = d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const fmtDateTime = d=>`${fmtDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const dead = new Date(now.getTime() + 8*3600000);
+  document.getElementById('cab-deadline-once').value = fmtDateTime(dead);
+  document.getElementById('cab-interval-first').value = fmtDate(now);
+  document.getElementById('cab-auto-id').textContent = genCabId();
+  // 重置执行计划为单次
+  cabSchedMode = 'once';
+  document.querySelectorAll('#cab-sched-tabs .sched-tab').forEach(t=>t.classList.toggle('active', t.dataset.mode==='once'));
+  document.querySelectorAll('.sched-params').forEach(p=>p.classList.remove('visible'));
+  document.getElementById('cab-sched-once').classList.add('visible');
+  updateCabSchedPreview();
+  document.getElementById('cabCreateDrawer').classList.add('show');
+  document.body.style.overflow = 'hidden';
+}
+function closeCabDrawer(){
+  document.getElementById('cabCreateDrawer').classList.remove('show');
+  document.body.style.overflow = '';
+}
+function onCabDrawerBgClick(e){
+  if(e.target === document.getElementById('cabCreateDrawer')) closeCabDrawer();
+}
+
+/* ---- 站点信息卡 ---- */
+function onSiteChange(sel){
+  const opt = sel.options[sel.selectedIndex];
+  const card = document.getElementById('cab-site-card');
+  if(!opt.value){ card.classList.remove('visible'); return; }
+  document.getElementById('cab-di-area').textContent  = opt.dataset.area;
+  document.getElementById('cab-di-boxes').textContent = opt.dataset.boxes + ' 格';
+  document.getElementById('cab-di-last').textContent  = opt.dataset.last;
+  const statusEl = document.getElementById('cab-di-status');
+  statusEl.textContent = opt.dataset.status;
+  statusEl.className = 'drone-info-val' + (opt.dataset.status==='正常'?' ok':' warn');
+  card.classList.add('visible');
+  // 离线站点自动推荐「网络恢复」
+  if(opt.dataset.status==='离线'){ autoSelectCabType('网络恢复'); }
+  else if(opt.dataset.status==='告警'){ autoSelectCabType('故障维修'); }
+}
+function autoSelectCabType(type){
+  document.querySelectorAll('.type-card').forEach(c=>c.classList.toggle('active', c.dataset.type===type));
+}
+
+/* ---- 执行计划 ---- */
+let cabSchedMode = 'once';
+function selectCabSchedMode(el){
+  cabSchedMode = el.dataset.mode;
+  document.querySelectorAll('#cab-sched-tabs .sched-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('.sched-params').forEach(p=>p.classList.remove('visible'));
+  document.getElementById('cab-sched-'+cabSchedMode).classList.add('visible');
+  updateCabSchedPreview();
+}
+function updateCabSchedPreview(){
+  const textEl = document.getElementById('cab-sched-preview-text');
+  if(cabSchedMode === 'once'){
+    const v = document.getElementById('cab-deadline-once').value;
+    textEl.textContent = v ? `单次执行：截止于 ${v.replace('T',' ')}` : '请选择截止时间';
+  }else if(cabSchedMode === 'interval'){
+    const days = document.getElementById('cab-interval-days').value;
+    const dur = document.getElementById('cab-interval-dur').value;
+    const alert = document.getElementById('cab-interval-alert').value;
+    textEl.textContent = `每隔 ${days} 天执行一次，单次耗时约 ${dur} 小时，提前 ${alert} 天提醒`;
+  }else if(cabSchedMode === 'monthly'){
+    const selDays = Array.from(document.querySelectorAll('#cab-monthday-grid .selected')).map(d=>d.textContent).sort((a,b)=>a-b);
+    const time = document.getElementById('cab-monthly-time').value;
+    const dur = document.getElementById('cab-monthly-dur').value;
+    if(selDays.length === 0){
+      textEl.textContent = '请选择每月执行日期';
+    }else{
+      textEl.textContent = `每月 ${selDays.join('、')} 日 ${time} 执行，单次耗时约 ${dur} 小时`;
+    }
+  }
+}
+function initCabMonthDays(){
+  const wrap = document.getElementById('cab-monthday-grid');
+  wrap.innerHTML = '';
+  for(let i=1;i<=31;i++){
+    const d = document.createElement('div');
+    d.className = 'monthday-item';
+    d.textContent = i;
+    d.onclick = ()=>{ d.classList.toggle('selected'); updateCabSchedPreview(); };
+    wrap.appendChild(d);
+  }
+}
+// 在页面加载时初始化月份日期选择
+document.addEventListener('DOMContentLoaded', initCabMonthDays);
+
+/* ---- 类型 / 优先级 ---- */
+function selectCabType(el){
+  document.querySelectorAll('#cab-type-grid .type-card').forEach(c=>c.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('cab-err-type').classList.remove('show');
+}
+const PRIO_CLS2 = { '低':'active-low', '普通':'active-normal', '高':'active-high', '紧急':'active-urgent' };
+function selectCabPrio(el){
+  document.querySelectorAll('#cab-prio .prio-btn').forEach(b=>b.className='prio-btn');
+  el.classList.add(PRIO_CLS2[el.dataset.val]);
+}
+
+/* ---- 提交 ---- */
+function submitCabWO(){
+  const site = document.getElementById('cab-site').value;
+  const type = document.querySelector('#cab-type-grid .type-card.active');
+  const assignee = document.getElementById('cab-assignee').value;
+  const desc = document.getElementById('cab-desc').value.trim();
+  const errTip = document.getElementById('cab-err-tip');
+  errTip.textContent = '';
+  let ok = true;
+  if(!site){ errTip.textContent='请选择站点'; ok=false; }
+  if(!type){ document.getElementById('cab-err-type').classList.add('show'); if(ok)errTip.textContent='请选择工单类型'; ok=false; }
+  else document.getElementById('cab-err-type').classList.remove('show');
+  if(!desc){ document.getElementById('cab-err-desc').classList.add('show'); if(ok)errTip.textContent='请填写描述'; ok=false; }
+  else document.getElementById('cab-err-desc').classList.remove('show');
+  if(!assignee){ if(ok)errTip.textContent='请选择负责人'; ok=false; }
+  if(!ok) return;
+  closeCabDrawer();
+  cabCounter++;
+  showCabToast('✅ 工单 ' + genCabId() + ' 已创建');
+}
+
+/* ---- Toast ---- */
+function showCabToast(msg){
+  let wrap = document.getElementById('cabToastWrap');
+  if(!wrap){ wrap=document.createElement('div'); wrap.id='cabToastWrap'; wrap.className='toast-wrap'; document.body.appendChild(wrap); }
+  const t = document.createElement('div'); t.className='toast'; t.innerHTML=msg;
+  wrap.appendChild(t); setTimeout(()=>t.remove(), 2600);
+}
+</script>
+</body>
+</html>

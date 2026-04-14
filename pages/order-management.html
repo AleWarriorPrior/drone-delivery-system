@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>运单管理</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<style>
+.order-management-layout{display:flex;flex-direction:column;gap:16px;}
+
+/* 顶部筛选栏 */
+.filter-bar{background:white;border:1px solid var(--border);border-radius:var(--radius-md);padding:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.filter-item{display:flex;align-items:center;gap:8px;}
+.filter-label{font-size:13px;color:var(--text-secondary);font-weight:500;}
+.filter-select,.filter-input{min-width:140px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;font-size:13px;color:var(--text-primary);outline:none;transition:border-color 0.2s;}
+.filter-select:focus,.filter-input:focus{border-color:var(--primary);}
+.search-box{display:flex;align-items:center;gap:8px;flex:1;max-width:300px;}
+.search-input{flex:1;padding:8px 12px;padding-left:36px;border:1px solid var(--border);border-radius:6px;font-size:13px;color:var(--text-primary);outline:none;transition:border-color 0.2s;}
+.search-input:focus{border-color:var(--primary);}
+.search-icon{position:absolute;left:12px;color:var(--text-disabled);width:14px;height:14px;}
+.search-wrapper{position:relative;flex:1;}
+
+/* 操作按钮 */
+.action-btns{display:flex;gap:8px;margin-left:auto;}
+.btn-search{background:var(--primary);color:white;border:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;transition:background 0.2s;}
+.btn-search:hover{background:#0958d9;}
+.btn-reset{background:white;color:var(--text-secondary);border:1px solid var(--border);padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;transition:all 0.2s;}
+.btn-reset:hover{border-color:var(--primary);color:var(--primary);}
+.btn-export{background:#52C41A;color:white;border:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;transition:background 0.2s;display:flex;align-items:center;gap:6px;}
+.btn-export:hover{background:#389e0d;}
+
+/* 运单列表表格 */
+.order-table-container{background:white;border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;}
+.order-table{width:100%;border-collapse:collapse;}
+.order-table thead{background:var(--bg-base);border-bottom:1px solid var(--border);}
+.order-table th{padding:14px 16px;text-align:left;font-size:13px;font-weight:600;color:var(--text-secondary);white-space:nowrap;}
+.order-table tbody tr{border-bottom:1px solid var(--border-light);transition:background 0.2s;cursor:pointer;}
+.order-table tbody tr:hover{background:var(--primary-light);}
+.order-table tbody tr:last-child{border-bottom:none;}
+.order-table td{padding:14px 16px;font-size:13px;color:var(--text-primary);white-space:nowrap;}
+
+/* 状态标签 */
+.status-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;}
+.status-badge.pending{background:rgba(250,173,20,0.15);color:#FAAD14;}
+.status-badge.processing{background:rgba(22,119,255,0.15);color:var(--primary);}
+.status-badge.delivering{background:rgba(24,144,255,0.15);color:#1890FF;}
+.status-badge.waiting_pickup{background:rgba(82,196,26,0.15);color:#52C41A;}
+.status-badge.picked_up{background:rgba(22,119,255,0.1);color:#1677FF;}
+.status-badge.overdue{background:rgba(255,77,79,0.15);color:#FF4D4F;}
+.status-badge.completed{background:rgba(82,196,26,0.15);color:var(--success);}
+.status-badge.cancelled{background:rgba(150,150,150,0.15);color:var(--text-secondary);}
+.status-badge.error{background:rgba(255,77,79,0.15);color:var(--error);}
+
+.status-dot{width:6px;height:6px;border-radius:50%;}
+.status-badge.pending .status-dot{background:#FAAD14;}
+.status-badge.processing .status-dot{background:var(--primary);}
+.status-badge.delivering .status-dot{background:#1890FF;}
+.status-badge.waiting_pickup .status-dot{background:#52C41A;}
+.status-badge.picked_up .status-dot{background:#1677FF;}
+.status-badge.overdue .status-dot{background:#FF4D4F;}
+.status-badge.completed .status-dot{background:var(--success);}
+.status-badge.cancelled .status-dot{background:var(--text-secondary);}
+.status-badge.error .status-dot{background:var(--error);}
+
+/* 运单编号 */
+.order-number{font-family:Monaco,Consolas,Courier New,monospace;font-weight:600;color:var(--text-primary);}
+.order-number:hover{color:var(--primary);text-decoration:underline;}
+
+/* 货物信息 */
+.cargo-info{display:flex;flex-direction:column;gap:2px;}
+.cargo-weight{font-weight:600;color:var(--text-primary);}
+.cargo-dimensions{font-size:12px;color:var(--text-secondary);}
+
+/* 分页 */
+.pagination{background:white;border:1px solid var(--border);border-radius:var(--radius-md);padding:12px 16px;display:flex;align-items:center;justify-content:space-between;}
+.pagination-info{font-size:13px;color:var(--text-secondary);}
+.pagination-info span{color:var(--text-primary);font-weight:600;}
+.pagination-btns{display:flex;gap:8px;align-items:center;}
+.page-btn{min-width:32px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:white;font-size:13px;color:var(--text-primary);cursor:pointer;transition:all 0.2s;}
+.page-btn:hover:not(:disabled){border-color:var(--primary);color:var(--primary);}
+.page-btn:disabled{color:var(--text-disabled);cursor:not-allowed;background:var(--bg-base);}
+.page-btn.active{background:var(--primary);color:white;border-color:var(--primary);}
+.page-jump{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-secondary);}
+.page-jump input{width:50px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;text-align:center;font-size:13px;}
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper" style="display:flex;flex-direction:column;gap:16px;">
+  <div class="page-header flex justify-between items-center" style="margin-bottom:0;">
+    <div>
+      <div class="page-title">运单管理</div>
+      <div class="page-desc">管理和查询所有运单信息</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-primary">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建运单
+      </button>
+    </div>
+  </div>
+
+  <div class="order-management-layout">
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+      <div class="filter-item">
+        <label class="filter-label">运单编号</label>
+        <div class="search-wrapper">
+          <svg class="search-icon" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input type="text" class="search-input" placeholder="请输入运单编号" id="searchOrderNo"/>
+        </div>
+      </div>
+
+      <div class="filter-item">
+        <label class="filter-label">订单状态</label>
+        <select class="filter-select" id="filterStatus">
+          <option value="">全部</option>
+          <option value="pending">待处理</option>
+          <option value="processing">处理中</option>
+          <option value="delivering">配送中</option>
+          <option value="waiting_pickup">待取货</option>
+          <option value="picked_up">已取货</option>
+          <option value="overdue">超期未取货</option>
+          <option value="completed">已完成</option>
+          <option value="cancelled">已取消</option>
+          <option value="error">异常</option>
+        </select>
+      </div>
+
+      <div class="filter-item">
+        <label class="filter-label">创建时间</label>
+        <select class="filter-select" id="filterTime">
+          <option value="">全部</option>
+          <option value="today">今天</option>
+          <option value="week">本周</option>
+          <option value="month">本月</option>
+          <option value="quarter">本季度</option>
+        </select>
+      </div>
+
+      <div class="action-btns">
+        <button class="btn-search" onclick="searchOrders()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          查询
+        </button>
+        <button class="btn-reset" onclick="resetFilters()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 12"/></svg>
+          重置
+        </button>
+        <button class="btn-export">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          导出
+        </button>
+      </div>
+    </div>
+
+    <!-- 运单列表 -->
+    <div class="order-table-container">
+      <table class="order-table">
+        <thead>
+          <tr>
+            <th>运单编号</th>
+            <th>货物重量</th>
+            <th>货物尺寸(长×宽×高)</th>
+            <th>收货人</th>
+            <th>收货地址</th>
+            <th>配送无人机</th>
+            <th>订单状态</th>
+            <th>创建时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="orderTableBody">
+          <!-- 动态渲染运单数据 -->
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 分页 -->
+    <div class="pagination">
+      <div class="pagination-info">
+        共 <span id="totalOrders">0</span> 条记录，第 <span id="currentPage">1</span> / <span id="totalPages">1</span> 页
+      </div>
+      <div class="pagination-btns">
+        <button class="page-btn" onclick="goToPage(1)" id="firstPageBtn">首页</button>
+        <button class="page-btn" onclick="goToPage(currentPage - 1)" id="prevPageBtn">上一页</button>
+        <button class="page-btn active" id="currentBtn">1</button>
+        <button class="page-btn" id="nextBtn">2</button>
+        <button class="page-btn" id="next2Btn">3</button>
+        <button class="page-btn" onclick="goToPage(totalPages)" id="lastPageBtn">末页</button>
+        <div class="page-jump">
+          跳至
+          <input type="number" id="jumpPageInput" min="1" placeholder="页码"/>
+          页
+          <button class="btn btn-default" style="padding:4px 12px;font-size:12px;" onclick="jumpToPage()">跳转</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  模拟数据 - 运单列表
+// ============================================================
+const orders = [
+  {
+    id: 'YD-20250318-0001',
+    cargoWeight: 2.5,
+    cargoDimensions: { length: 30, width: 25, height: 12 },
+    receiver: '张三',
+    receiverPhone: '138****1234',
+    receiverAddress: '苏州市工业园区星湖街328号',
+    droneId: 'UAV-002',
+    status: 'delivering',
+    createTime: '2025-03-18 09:30:15',
+    updateTime: '2025-03-18 10:45:30',
+    priority: 'normal'
+  },
+  {
+    id: 'YD-20250318-0002',
+    cargoWeight: 4.2,
+    cargoDimensions: { length: 35, width: 28, height: 15 },
+    receiver: '李四',
+    receiverPhone: '139****5678',
+    receiverAddress: '苏州市姑苏区平江路88号',
+    droneId: 'UAV-002',
+    status: 'delivering',
+    createTime: '2025-03-18 08:15:20',
+    updateTime: '2025-03-18 11:20:45',
+    priority: 'high'
+  },
+  {
+    id: 'YD-20250318-0003',
+    cargoWeight: 1.8,
+    cargoDimensions: { length: 25, width: 20, height: 10 },
+    receiver: '王五',
+    receiverPhone: '137****9012',
+    receiverAddress: '苏州市吴中区太湖路188号',
+    droneId: 'UAV-006',
+    status: 'processing',
+    createTime: '2025-03-18 10:00:00',
+    updateTime: '2025-03-18 10:30:00',
+    priority: 'normal'
+  },
+  {
+    id: 'YD-20250318-0004',
+    cargoWeight: 3.5,
+    cargoDimensions: { length: 40, width: 30, height: 18 },
+    receiver: '赵六',
+    receiverPhone: '136****3456',
+    receiverAddress: '苏州市相城区澄阳路266号',
+    droneId: 'UAV-010',
+    status: 'pending',
+    createTime: '2025-03-18 11:00:00',
+    updateTime: '2025-03-18 11:00:00',
+    priority: 'low'
+  },
+  {
+    id: 'YD-20250318-0005',
+    cargoWeight: 2.3,
+    cargoDimensions: { length: 28, width: 22, height: 11 },
+    receiver: '钱七',
+    receiverPhone: '135****2345',
+    receiverAddress: '苏州市工业园区星湖街666号智能柜A-3',
+    droneId: 'UAV-001',
+    status: 'waiting_pickup',
+    createTime: '2025-03-18 08:30:00',
+    updateTime: '2025-03-18 09:15:20',
+    priority: 'normal',
+    pickupCode: '856421',
+    cabinetInfo: '智能柜A 格口3',
+    pickupDeadline: '2025-03-18 21:00:00'
+  },
+  {
+    id: 'YD-20250318-0006',
+    cargoWeight: 1.9,
+    cargoDimensions: { length: 26, width: 20, height: 10 },
+    receiver: '孙八',
+    receiverPhone: '134****5678',
+    receiverAddress: '苏州市姑苏区干将东路123号智能柜B-5',
+    droneId: 'UAV-005',
+    status: 'picked_up',
+    createTime: '2025-03-18 07:00:00',
+    updateTime: '2025-03-18 14:30:00',
+    priority: 'normal',
+    pickupCode: '123456',
+    cabinetInfo: '智能柜B 格口5',
+    pickupTime: '2025-03-18 14:30:00'
+  },
+  {
+    id: 'YD-20250318-0007',
+    cargoWeight: 3.2,
+    cargoDimensions: { length: 35, width: 28, height: 14 },
+    receiver: '周九',
+    receiverPhone: '133****8901',
+    receiverAddress: '苏州市吴中区木渎镇金山路188号智能柜C-2',
+    droneId: 'UAV-008',
+    status: 'overdue',
+    createTime: '2025-03-17 10:00:00',
+    updateTime: '2025-03-18 11:00:00',
+    priority: 'high',
+    pickupCode: '789012',
+    cabinetInfo: '智能柜C 格口2',
+    pickupDeadline: '2025-03-18 10:00:00',
+    pickupTimeout: '1小时0分'
+  },
+  {
+    id: 'YD-20250317-0056',
+    cargoWeight: 2.0,
+    cargoDimensions: { length: 28, width: 22, height: 11 },
+    receiver: '吴十',
+    receiverPhone: '132****3456',
+    receiverAddress: '苏州市工业园区金鸡湖大道999号',
+    droneId: 'UAV-001',
+    status: 'completed',
+    createTime: '2025-03-17 15:30:00',
+    updateTime: '2025-03-17 17:45:00',
+    priority: 'normal'
+  },
+  {
+    id: 'YD-20250317-0055',
+    cargoWeight: 5.0,
+    cargoDimensions: { length: 45, width: 35, height: 20 },
+    receiver: '郑十一',
+    receiverPhone: '131****4567',
+    receiverAddress: '苏州市姑苏区干将西路168号',
+    droneId: '',
+    status: 'cancelled',
+    createTime: '2025-03-17 14:00:00',
+    updateTime: '2025-03-17 14:30:00',
+    priority: 'low'
+  },
+  {
+    id: 'YD-20250317-0054',
+    cargoWeight: 3.8,
+    cargoDimensions: { length: 38, width: 28, height: 16 },
+    receiver: '冯十二',
+    receiverPhone: '130****5678',
+    receiverAddress: '苏州市吴中区木渎镇金山路188号',
+    droneId: 'UAV-007',
+    status: 'error',
+    createTime: '2025-03-17 12:45:00',
+    updateTime: '2025-03-17 13:15:00',
+    priority: 'high'
+  }
+];
+
+let currentPage = 1;
+let pageSize = 10;
+let totalPages = Math.ceil(orders.length / pageSize);
+
+// ============================================================
+//  状态文本映射
+// ============================================================
+function getStatusText(status) {
+  const statusMap = {
+    'pending': '待处理',
+    'processing': '处理中',
+    'delivering': '配送中',
+    'waiting_pickup': '待取货',
+    'picked_up': '已取货',
+    'overdue': '超期未取货',
+    'completed': '已完成',
+    'cancelled': '已取消',
+    'error': '异常'
+  };
+  return statusMap[status] || status;
+}
+
+// ============================================================
+//  渲染运单列表
+// ============================================================
+function renderOrderList(page = 1) {
+  const startIndex = (page - 1) * pageSize;
+  const endIndex = startIndex + pageSize;
+  const pageOrders = orders.slice(startIndex, endIndex);
+
+  const tbody = document.getElementById('orderTableBody');
+
+  if (pageOrders.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="9" style="text-align:center;padding:60px 20px;color:var(--text-disabled);">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" style="opacity:0.3;margin-bottom:16px;">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          <div style="font-size:14px;font-weight:600;margin-bottom:8px;">暂无运单数据</div>
+          <div style="font-size:12px;">请调整筛选条件后重试</div>
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = pageOrders.map(order => `
+    <tr onclick="viewOrderDetail('${order.id}')">
+      <td>
+        <span class="order-number">${order.id}</span>
+      </td>
+      <td>
+        <div class="cargo-info">
+          <span class="cargo-weight">${order.cargoWeight} kg</span>
+        </div>
+      </td>
+      <td>
+        <div class="cargo-dimensions">
+          ${order.cargoDimensions.length} × ${order.cargoDimensions.width} × ${order.cargoDimensions.height} cm
+        </div>
+      </td>
+      <td>${order.receiver}</td>
+      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${order.receiverAddress}</td>
+      <td>${order.droneId || '<span style="color:var(--text-disabled);">未分配</span>'}</td>
+      <td>
+        <span class="status-badge ${order.status}">
+          <span class="status-dot"></span>
+          ${getStatusText(order.status)}
+        </span>
+      </td>
+      <td>${order.createTime}</td>
+      <td>
+        <button class="btn btn-default" style="padding:6px 12px;font-size:12px;" onclick="event.stopPropagation();viewOrderDetail('${order.id}')">
+          查看详情
+        </button>
+      </td>
+    </tr>
+  `).join('');
+
+  // 更新分页信息
+  updatePagination();
+}
+
+// ============================================================
+//  更新分页
+// ============================================================
+function updatePagination() {
+  document.getElementById('totalOrders').textContent = orders.length;
+  document.getElementById('currentPage').textContent = currentPage;
+  document.getElementById('totalPages').textContent = totalPages;
+
+  // 更新页码按钮
+  const startPage = Math.max(1, currentPage - 1);
+  const endPage = Math.min(totalPages, startPage + 2);
+
+  const btns = document.querySelectorAll('.pagination-btns .page-btn');
+  const activeIndex = 2; // 当前页按钮的位置
+
+  btns[activeIndex].textContent = currentPage;
+  btns[activeIndex].className = 'page-btn active';
+
+  // 下一页和下下一页
+  if (currentPage + 1 <= totalPages) {
+    btns[activeIndex + 1].textContent = currentPage + 1;
+    btns[activeIndex + 1].style.display = 'block';
+  } else {
+    btns[activeIndex + 1].style.display = 'none';
+  }
+
+  if (currentPage + 2 <= totalPages) {
+    btns[activeIndex + 2].textContent = currentPage + 2;
+    btns[activeIndex + 2].style.display = 'block';
+  } else {
+    btns[activeIndex + 2].style.display = 'none';
+  }
+
+  // 首页和末页按钮状态
+  document.getElementById('firstPageBtn').disabled = currentPage === 1;
+  document.getElementById('prevPageBtn').disabled = currentPage === 1;
+  document.getElementById('lastPageBtn').disabled = currentPage === totalPages;
+  document.getElementById('nextPageBtn').disabled = currentPage === totalPages;
+}
+
+// ============================================================
+//  页面跳转
+// ============================================================
+function goToPage(page) {
+  if (page < 1 || page > totalPages || page === currentPage) return;
+  currentPage = page;
+  renderOrderList(currentPage);
+}
+
+function jumpToPage() {
+  const input = document.getElementById('jumpPageInput');
+  const page = parseInt(input.value);
+  if (page >= 1 && page <= totalPages) {
+    currentPage = page;
+    renderOrderList(currentPage);
+  } else {
+    alert('请输入有效的页码（1 - ' + totalPages + '）');
+  }
+}
+
+// ============================================================
+//  查询运单
+// ============================================================
+function searchOrders() {
+  const orderNo = document.getElementById('searchOrderNo').value.trim();
+  const status = document.getElementById('filterStatus').value;
+  const time = document.getElementById('filterTime').value;
+
+  console.log('查询条件:', { orderNo, status, time });
+  alert('查询功能开发中...');
+}
+
+// ============================================================
+//  重置筛选
+// ============================================================
+function resetFilters() {
+  document.getElementById('searchOrderNo').value = '';
+  document.getElementById('filterStatus').value = '';
+  document.getElementById('filterTime').value = '';
+  renderOrderList(1);
+}
+
+// ============================================================
+//  查看运单详情
+// ============================================================
+function viewOrderDetail(orderId) {
+  window.location.href = 'order-detail.html?id=' + orderId;
+}
+
+// ============================================================
+//  页面初始化
+// ============================================================
+window.onload = function() {
+  console.log('运单管理页面加载...');
+  renderOrderList(currentPage);
+};
+</script>
+</body>
+</html>

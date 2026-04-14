@@ -1,0 +1,1495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>飞控管理</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<!-- 腾讯地图 JavaScript API GL -->
+<script charset="utf-8" src="https://map.qq.com/api/gljs?v=1.exp&key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77&libraries=visualization"></script>
+<style>
+.flight-control-layout{display:grid;grid-template-columns:320px 1fr 280px;gap:12px;height:calc(100vh - 180px);min-height:500px;}
+
+/* 左侧面板 - 无人机列表 */
+.left-panel{background:white;border:1px solid var(--border);border-radius:var(--radius-md);display:flex;flex-direction:column;overflow:hidden;}
+.panel-header{padding:14px 16px;border-bottom:1px solid var(--border-light);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;}
+.panel-title{font-size:14px;font-weight:600;color:var(--text-primary);}
+.drone-list{flex:1;overflow-y:auto;padding:8px;}
+.drone-list::-webkit-scrollbar{width:4px;}
+.drone-list::-webkit-scrollbar-thumb{background:var(--border);}
+
+/* 无人机卡片 */
+.drone-card{background:var(--bg-base);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px;cursor:pointer;transition:all .2s;}
+.drone-card:hover{border-color:var(--primary);box-shadow:0 2px 8px rgba(22,119,255,0.12);}
+.drone-card.selected{border-color:var(--primary);background:var(--primary-light);box-shadow:0 2px 8px rgba(22,119,255,0.15);}
+.drone-card-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+.drone-id{font-size:13px;font-weight:600;color:var(--text-primary);}
+.drone-status{font-size:10px;font-weight:600;padding:2px 8px;border-radius:10px;flex-shrink:0;}
+.drone-status.online{background:rgba(82,196,26,0.15);color:var(--success);}
+.drone-status.offline{background:rgba(150,150,150,0.15);color:var(--text-secondary);}
+.drone-status.charging{background:rgba(22,119,255,0.15);color:var(--primary);}
+.drone-status.flying{background:rgba(250,173,20,0.15);color:#FAAD14;}
+.drone-status.error{background:rgba(255,77,79,0.15);color:var(--error);}
+.drone-model{font-size:11px;color:var(--text-secondary);margin-bottom:8px;}
+.drone-info-row{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);margin-bottom:4px;}
+.drone-info-row svg{width:14px;height:14px;opacity:0.6;}
+.drone-battery{display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-light);}
+.battery-level{flex:1;height:6px;background:var(--border);border-radius:3px;overflow:hidden;}
+.battery-fill{height:100%;background:var(--success);border-radius:3px;transition:width .3s;}
+.battery-fill.warning{background:var(--warning);}
+.battery-fill.danger{background:var(--error);}
+.battery-text{font-size:11px;font-weight:600;color:var(--text-secondary);flex-shrink:0;}
+
+/* 地图区域 */
+.map-area{background:white;border:1px solid var(--border);border-radius:var(--radius-md);display:flex;flex-direction:column;overflow:hidden;position:relative;}
+.map-toolbar{padding:10px 14px;border-bottom:1px solid var(--border-light);display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:white;flex-shrink:0;z-index:10;position:relative;}
+.map-body{flex:1;position:relative;overflow:hidden;min-height:400px;background:#f5f7fa;}
+#txMap{width:100%;height:100%;position:absolute;top:0;left:0;right:0;bottom:0;}
+
+/* 地图控制按钮 */
+.map-ctrl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px;z-index:10;}
+.map-ctrl-btn{width:32px;height:32px;background:rgba(255,255,255,0.92);border:1px solid #ddd;border-radius:6px;color:#333;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.15);transition:all .2s;}
+.map-ctrl-btn:hover{background:#fff;transform:scale(1.05);}
+
+/* 右侧面板 - 飞控信息 */
+.right-panel{background:white;border:1px solid var(--border);border-radius:var(--radius-md);display:flex;flex-direction:column;overflow:hidden;}
+.right-content{flex:1;overflow-y:auto;padding:12px;}
+
+/* 信息卡片 */
+.info-card{background:var(--bg-base);border-radius:8px;padding:12px;margin-bottom:12px;}
+.info-card-title{font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border-light);}
+.info-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+.info-item{display:flex;flex-direction:column;}
+.info-label{font-size:11px;color:var(--text-secondary);margin-bottom:2px;}
+.info-value{font-size:13px;font-weight:600;color:var(--text-primary);}
+.info-value.primary{color:var(--primary);}
+.info-value.success{color:var(--success);}
+.info-value.warning{color:var(--warning);}
+.info-value.error{color:var(--error);}
+
+/* 实时位置卡片 */
+.location-card{background:linear-gradient(135deg, #f8f9fa 0%, #fff 100%);border:1px solid var(--border);border-radius:8px;margin-bottom:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.06);}
+
+.location-header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--primary-light);border-bottom:1px solid rgba(22,119,255,0.1);}
+.location-icon{width:32px;height:32px;border-radius:50%;background:var(--primary);color:white;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 2px 6px rgba(22,119,255,0.3);}
+.location-title{flex:1;font-size:13px;font-weight:600;color:var(--text-primary);}
+.location-status{font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;flex-shrink:0;}
+.location-status.online{background:rgba(82,196,26,0.15);color:var(--success);}
+.location-status.offline{background:rgba(150,150,150,0.15);color:var(--text-secondary);}
+.location-status.charging{background:rgba(22,119,255,0.15);color:var(--primary);}
+.location-status.flying{background:rgba(250,173,20,0.15);color:#FAAD14;}
+.location-status.error{background:rgba(255,77,79,0.15);color:var(--error);}
+
+/* 坐标信息 */
+.location-coords-box{padding:12px 14px;background:white;border-bottom:1px solid var(--border-light);}
+.coord-row{display:flex;align-items:center;justify-content:space-between;padding:6px 0;}
+.coord-row:first-child{padding-top:0;}
+.coord-row:last-child{padding-bottom:0;}
+.coord-label{font-size:11px;color:var(--text-secondary);font-weight:500;}
+.coord-value{font-size:12px;font-weight:600;color:var(--text-primary);font-family:'Monaco','Consolas','Courier New',monospace;}
+
+/* 飞行统计数据 */
+.flight-stats{display:flex;align-items:center;gap:0;padding:14px;background:white;border-bottom:1px solid var(--border-light);}
+.stat-item{flex:1;display:flex;align-items:center;gap:8px;}
+.stat-icon{width:24px;height:24px;border-radius:6px;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.stat-data{flex:1;}
+.stat-value{font-size:14px;font-weight:700;color:var(--text-primary);line-height:1.2;}
+.stat-label{font-size:10px;color:var(--text-secondary);font-weight:500;margin-top:2px;}
+.stat-divider{width:1px;height:24px;background:var(--border-light);flex-shrink:0;}
+
+/* 位置页脚 */
+.location-footer{display:flex;align-items:center;gap:6px;padding:10px 14px;background:rgba(22,119,255,0.03);border-top:1px solid rgba(22,119,255,0.1);}
+.location-footer svg{flex-shrink:0;}
+.location-footer span{font-size:11px;color:var(--text-secondary);}
+
+/* 实时状态 */
+.status-indicator{display:flex;align-items:center;gap:8px;padding:10px;background:var(--bg-base);border-radius:6px;margin-bottom:12px;}
+.status-dot{width:10px;height:10px;border-radius:50%;background:var(--success);box-shadow:0 0 0 3px rgba(82,196,26,0.2);}
+.status-dot.online{animation:pulse 2s infinite;}
+.status-dot.offline{background:var(--text-disabled);box-shadow:none;}
+.status-text{font-size:13px;font-weight:600;color:var(--text-primary);}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 3px rgba(82,196,26,0.2);}50%{box-shadow:0 0 0 6px rgba(82,196,26,0.1);}}
+
+/* 控制按钮组 */
+.control-group{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px;}
+.control-btn{padding:10px 12px;font-size:12px;}
+.control-btn-full{grid-column:1/-1;}
+
+/* 地图无人机信息面板 */
+.drone-info-panel{position:absolute;top:16px;left:16px;width:280px;background:white;border:1px solid #E8ECF2;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.12);overflow:hidden;z-index:100;animation:slideIn 0.3s ease-out;}
+@keyframes slideIn{from{opacity:0;transform:translateX(-10px);}to{opacity:1;transform:translateX(0);}}
+.info-panel-header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#1677FF;color:white;border-bottom:1px solid rgba(255,255,255,0.2);}
+.info-panel-icon{width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.info-panel-title{flex:1;font-size:14px;font-weight:600;}
+.info-panel-close{width:24px;height:24px;border:none;background:rgba(255,255,255,0.1);color:white;border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.2s;}
+.info-panel-close:hover{background:rgba(255,255,255,0.2);}
+.info-panel-content{padding:12px 14px;background:#FAFBFC;}
+.info-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #F0F2F5;}
+.info-row:last-child{border-bottom:none;}
+.info-row-label{font-size:12px;color:#5A6478;font-weight:500;}
+.info-row-value{font-size:13px;font-weight:600;color:#1A2033;}
+
+/* 空状态 */
+.empty-state{text-align:center;padding:60px 20px;color:var(--text-disabled);}
+.empty-icon{width:64px;height:64px;margin:0 auto 16px;opacity:0.3;}
+.empty-title{font-size:14px;font-weight:600;margin-bottom:6px;}
+.empty-desc{font-size:12px;color:var(--text-secondary);}
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper" style="display:flex;flex-direction:column;gap:16px;">
+  <div class="page-header flex justify-between items-center" style="margin-bottom:0;">
+    <div>
+      <div class="page-title">飞控管理</div>
+      <div class="page-desc">实时监控和控制无人机飞行状态</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default" onclick="refreshData()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        刷新
+      </button>
+      <button class="btn btn-primary">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        紧急停机
+      </button>
+    </div>
+  </div>
+
+  <div class="flight-control-layout">
+    <!-- 左侧 - 无人机列表 -->
+    <div class="left-panel">
+      <div class="panel-header">
+        <span class="panel-title">无人机列表</span>
+        <span style="font-size:11px;color:var(--text-secondary);">共 <strong id="droneCount">0</strong> 架</span>
+      </div>
+      <div class="drone-list" id="droneList">
+        <!-- 动态渲染无人机卡片 -->
+      </div>
+    </div>
+
+    <!-- 中间 - 地图 -->
+    <div class="map-area">
+      <div class="map-toolbar">
+        <div class="flex items-center gap-2">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span style="font-size:12px;font-weight:600;color:var(--text-primary);">实时位置</span>
+        </div>
+        <div class="flex gap-2" style="margin-left:auto;">
+          <button class="btn btn-default" style="padding:6px 12px;font-size:12px;" onclick="showAllDrones()">显示全部</button>
+          <button class="btn btn-default" style="padding:6px 12px;font-size:12px;" onclick="focusSelected()">定位选中</button>
+        </div>
+      </div>
+      <div class="map-body">
+        <!-- 腾讯地图容器 -->
+        <div id="txMap"></div>
+
+        <!-- 选中无人机信息浮窗 -->
+        <div class="drone-info-panel" id="mapDroneInfo" style="display: none;">
+          <div class="info-panel-header">
+            <div class="info-panel-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+            </div>
+            <div class="info-panel-title" id="mapDroneName">无人机信息</div>
+            <button class="info-panel-close" onclick="closeMapInfo()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+          <div class="info-panel-content">
+            <div class="info-row">
+              <span class="info-row-label">状态</span>
+              <span class="info-row-value" id="mapDroneStatus">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-row-label">高度</span>
+              <span class="info-row-value" id="mapDroneAltitude">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-row-label">速度</span>
+              <span class="info-row-value" id="mapDroneSpeed">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-row-label">坐标</span>
+              <span class="info-row-value" id="mapDroneCoords" style="font-family: Monaco, Consolas, monospace; font-size: 11px;">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-row-label">基站</span>
+              <span class="info-row-value" id="mapDroneBase">-</span>
+            </div>
+            <div class="info-row">
+              <span class="info-row-label">电池</span>
+              <span class="info-row-value" id="mapDroneBattery">-</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 地图控制按钮 -->
+        <div class="map-ctrl">
+          <button class="map-ctrl-btn" onclick="mapZoomIn()" title="放大">+</button>
+          <button class="map-ctrl-btn" onclick="mapZoomOut()" title="缩小">−</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧 - 飞控信息 -->
+    <div class="right-panel">
+      <div class="panel-header">
+        <span class="panel-title" id="selectedDroneTitle">未选择无人机</span>
+      </div>
+      <div class="right-content" id="droneDetail">
+        <div class="empty-state">
+          <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+          <div class="empty-title">请选择无人机</div>
+          <div class="empty-desc">在左侧列表中点击无人机查看详细信息</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  模拟数据 - 无人机列表
+// ============================================================
+const drones = [
+  {
+    id: 'UAV-001',
+    name: 'UAV-001',
+    model: 'XD-500Pro',
+    status: 'online',
+    battery: 85,
+    baseStation: '苏州01基站',
+    flightTime: '2小时35分钟',
+    altitude: 120,
+    speed: 25,
+    distance: 15680,
+    signal: 92,
+    location: { lat: 31.2989, lng: 120.5853 }, // 苏州市中心
+    lastUpdate: '刚刚',
+    mission: '园区配送航线A',
+    flightMode: '自动飞行',
+    temperature: 42,
+    maxAltitude: 150,
+    totalFlights: 156,
+    serialNumber: 'XD500-2024-001',
+    firmware: 'v3.2.1',
+    storageUsed: 23.5,
+    maxPayload: 5.5,
+    currentPayload: 2.8
+  },
+  {
+    id: 'UAV-002',
+    name: 'UAV-002',
+    model: 'XD-500Pro',
+    status: 'flying',
+    battery: 67,
+    baseStation: '园区02基站',
+    flightTime: '1小时20分钟',
+    altitude: 95,
+    speed: 32,
+    distance: 8950,
+    signal: 88,
+    location: { lat: 31.3056, lng: 120.6289 }, // 工业园区
+    lastUpdate: '1分钟前',
+    mission: '园区配送航线B',
+    flightMode: '自动飞行',
+    temperature: 48,
+    maxAltitude: 150,
+    totalFlights: 203,
+    serialNumber: 'XD500-2024-002',
+    firmware: 'v3.2.1',
+    storageUsed: 31.2,
+    maxPayload: 5.5,
+    currentPayload: 4.2,
+    orderNumber: 'YD-20250318-0023',
+    cargoWeight: 4.2,
+    cargoDimensions: { length: 35, width: 28, height: 15 },
+    routeName: '园区配送航线B',
+    routeProgress: 65,
+    flownDistance: 5850,
+    totalDistance: 8950,
+    startPoint: { lat: 31.3005, lng: 120.6105 },
+    currentPoint: { lat: 31.3056, lng: 120.6289 },
+    endPoint: { lat: 31.3156, lng: 120.6556 }
+  },
+  {
+    id: 'UAV-003',
+    name: 'UAV-003',
+    model: 'XD-500Pro',
+    status: 'charging',
+    battery: 45,
+    baseStation: '苏州01基站',
+    flightTime: '4小时12分钟',
+    altitude: 0,
+    speed: 0,
+    distance: 0,
+    signal: 100,
+    location: { lat: 31.2854, lng: 120.6875 }, // 吴中区
+    lastUpdate: '2分钟前',
+    mission: '无任务',
+    flightMode: '待机中',
+    temperature: 36,
+    maxAltitude: 150,
+    totalFlights: 98,
+    serialNumber: 'XD500-2024-003',
+    firmware: 'v3.2.0',
+    storageUsed: 18.7,
+    maxPayload: 5.5,
+    currentPayload: 0
+  },
+  {
+    id: 'UAV-004',
+    name: 'UAV-004',
+    model: 'XD-700Pro',
+    status: 'offline',
+    battery: 30,
+    baseStation: '吴中01基站',
+    flightTime: '3小时50分钟',
+    altitude: 0,
+    speed: 0,
+    distance: 0,
+    signal: 0,
+    location: { lat: 31.2642, lng: 120.6324 }, // 吴中区
+    lastUpdate: '3小时前',
+    mission: '无任务',
+    flightMode: '离线',
+    temperature: 25,
+    maxAltitude: 200,
+    totalFlights: 312,
+    serialNumber: 'XD700-2024-001',
+    firmware: 'v3.3.2',
+    storageUsed: 45.8,
+    maxPayload: 8.0,
+    currentPayload: 0
+  },
+  {
+    id: 'UAV-005',
+    name: 'UAV-005',
+    model: 'XD-500Pro',
+    status: 'online',
+    battery: 92,
+    baseStation: '相城01基站',
+    flightTime: '1小时45分钟',
+    altitude: 0,
+    speed: 0,
+    distance: 0,
+    signal: 95,
+    location: { lat: 31.3175, lng: 120.6195 }, // 相城区
+    lastUpdate: '5分钟前',
+    mission: '无任务',
+    flightMode: '待机中',
+    temperature: 35,
+    maxAltitude: 150,
+    totalFlights: 127,
+    serialNumber: 'XD500-2024-004',
+    firmware: 'v3.2.1',
+    storageUsed: 21.3,
+    maxPayload: 5.5,
+    currentPayload: 0
+  },
+  {
+    id: 'UAV-006',
+    name: 'UAV-006',
+    model: 'XD-500Pro',
+    status: 'flying',
+    battery: 78,
+    baseStation: '园区02基站',
+    flightTime: '0小时45分钟',
+    altitude: 110,
+    speed: 28,
+    distance: 12530,
+    signal: 90,
+    location: { lat: 31.3326, lng: 120.6372 }, // 工业园区
+    lastUpdate: '30秒前',
+    mission: '紧急医疗配送',
+    flightMode: '手动模式',
+    temperature: 45,
+    maxAltitude: 150,
+    totalFlights: 178,
+    serialNumber: 'XD500-2024-005',
+    firmware: 'v3.2.1',
+    storageUsed: 28.9,
+    maxPayload: 5.5,
+    currentPayload: 3.5,
+    orderNumber: 'YD-20250318-0048',
+    cargoWeight: 3.5,
+    cargoDimensions: { length: 30, width: 25, height: 12 },
+    routeName: '紧急医疗航线',
+    routeProgress: 40,
+    flownDistance: 5020,
+    totalDistance: 12530,
+    startPoint: { lat: 31.3205, lng: 120.6185 },
+    currentPoint: { lat: 31.3326, lng: 120.6372 },
+    endPoint: { lat: 31.3456, lng: 120.6652 }
+  },
+  {
+    id: 'UAV-007',
+    name: 'UAV-007',
+    model: 'XD-700Pro',
+    status: 'error',
+    battery: 52,
+    baseStation: '吴中01基站',
+    flightTime: '2小时10分钟',
+    altitude: 75,
+    speed: 15,
+    distance: 6780,
+    signal: 65,
+    location: { lat: 31.2854, lng: 120.6974 }, // 吴中区
+    lastUpdate: '45秒前',
+    mission: '园区配送航线C',
+    flightMode: '返航模式',
+    temperature: 55,
+    maxAltitude: 200,
+    totalFlights: 245,
+    serialNumber: 'XD700-2024-002',
+    firmware: 'v3.3.2',
+    storageUsed: 39.6,
+    maxPayload: 8.0,
+    currentPayload: 4.8
+  },
+  {
+    id: 'UAV-008',
+    name: 'UAV-008',
+    model: 'XD-500Pro',
+    status: 'charging',
+    battery: 62,
+    baseStation: '相城01基站',
+    flightTime: '3小时28分钟',
+    altitude: 0,
+    speed: 0,
+    distance: 0,
+    signal: 100,
+    location: { lat: 31.3215, lng: 120.6287 }, // 相城区
+    lastUpdate: '1分钟前',
+    mission: '无任务',
+    flightMode: '充电中',
+    temperature: 38,
+    maxAltitude: 150,
+    totalFlights: 134,
+    serialNumber: 'XD500-2024-006',
+    firmware: 'v3.2.1',
+    storageUsed: 24.7,
+    maxPayload: 5.5,
+    currentPayload: 0
+  },
+  {
+    id: 'UAV-009',
+    name: 'UAV-009',
+    model: 'XD-500Pro',
+    status: 'online',
+    battery: 88,
+    baseStation: '苏州01基站',
+    flightTime: '1小时55分钟',
+    altitude: 0,
+    speed: 0,
+    distance: 0,
+    signal: 93,
+    location: { lat: 31.2956, lng: 120.5943 }, // 姑苏区
+    lastUpdate: '3分钟前',
+    mission: '无任务',
+    flightMode: '待机中',
+    temperature: 34,
+    maxAltitude: 150,
+    totalFlights: 165,
+    serialNumber: 'XD500-2024-007',
+    firmware: 'v3.2.1',
+    storageUsed: 26.1,
+    maxPayload: 5.5,
+    currentPayload: 0
+  },
+  {
+    id: 'UAV-010',
+    name: 'UAV-010',
+    model: 'XD-700Pro',
+    status: 'flying',
+    battery: 55,
+    baseStation: '园区02基站',
+    flightTime: '0小时58分钟',
+    altitude: 135,
+    speed: 35,
+    distance: 14320,
+    signal: 87,
+    location: { lat: 31.3058, lng: 120.6654 }, // 跨区
+    lastUpdate: '20秒前',
+    mission: '跨区运输任务',
+    flightMode: '自动飞行',
+    temperature: 50,
+    maxAltitude: 200,
+    totalFlights: 289,
+    serialNumber: 'XD700-2024-003',
+    firmware: 'v3.3.2',
+    storageUsed: 41.5,
+    maxPayload: 8.0,
+    currentPayload: 6.2,
+    orderNumber: 'YD-20250318-0071',
+    cargoWeight: 6.2,
+    cargoDimensions: { length: 45, width: 38, height: 20 },
+    routeName: '跨区运输航线',
+    routeProgress: 55,
+    flownDistance: 7870,
+    totalDistance: 14320,
+    startPoint: { lat: 31.2958, lng: 120.6454 },
+    currentPoint: { lat: 31.3058, lng: 120.6654 },
+    endPoint: { lat: 31.3258, lng: 120.6954 }
+  }
+];
+
+let map;
+let selectedDroneId = null;
+let markers = {};
+let polylines = {};
+
+// ============================================================
+//  初始化地图
+// ============================================================
+function initMap() {
+  console.log('开始初始化地图...');
+
+  // 先渲染无人机列表(不依赖地图)
+  renderDroneList();
+
+  // 检查TMap是否加载
+  if (typeof TMap === 'undefined') {
+    console.error('腾讯地图API未加载,等待API加载...');
+    const mapEl = document.getElementById('txMap');
+    if (mapEl) {
+      mapEl.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4f;font-size:14px;"><div>正在加载地图API...</div></div>';
+    }
+
+    // 等待TMap加载完成
+    const checkTMap = setInterval(() => {
+      if (typeof TMap !== 'undefined') {
+        clearInterval(checkTMap);
+        console.log('腾讯地图API加载完成');
+        createMap();
+      }
+    }, 200);
+
+    // 超时检测
+    setTimeout(() => {
+      if (typeof TMap === 'undefined') {
+        clearInterval(checkTMap);
+        console.error('腾讯地图API加载超时');
+        if (mapEl) {
+          mapEl.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4f;font-size:14px;">地图API加载失败,请检查网络连接或刷新页面重试<br><small>如果使用了广告拦截器,请允许加载map.qq.com</small></div>';
+        }
+      }
+    }, 10000);
+
+    return;
+  }
+
+  createMap();
+}
+
+// ============================================================
+//  创建地图
+// ============================================================
+function createMap() {
+  console.log('创建地图实例...');
+
+  // 初始化地图 - 苏州中心点
+  try {
+    map = new TMap.Map('txMap', {
+      center: new TMap.LatLng(31.2989, 120.5853),
+      zoom: 13,
+      viewMode: '2D'
+    });
+
+    console.log('地图创建成功');
+    console.log('地图中心:', map.getCenter());
+
+    // 在地图中心添加一个中心无人机图标
+    addCenterDroneIcon();
+
+    // 在地图上添加所有无人机标记
+    setTimeout(() => {
+      drones.forEach(drone => {
+        try {
+          console.log('添加无人机标记:', drone.id, drone.location);
+          addDroneMarker(drone);
+        } catch (error) {
+          console.error('添加无人机标记失败:', drone.id, error);
+        }
+      });
+      console.log('所有标记添加完成');
+    }, 500);
+
+  } catch (error) {
+    console.error('地图初始化失败:', error);
+    console.error('错误堆栈:', error.stack);
+    const mapEl = document.getElementById('txMap');
+    if (mapEl) {
+      mapEl.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ff4d4f;font-size:14px;">地图初始化失败: ' + error.message + '<br><small>' + error.stack + '</small></div>';
+    }
+  }
+}
+
+// ============================================================
+//  渲染无人机列表
+// ============================================================
+function renderDroneList() {
+  console.log('渲染无人机列表，共', drones.length, '架无人机');
+  const listEl = document.getElementById('droneList');
+  if (!listEl) {
+    console.error('找不到 droneList 元素');
+    return;
+  }
+
+  document.getElementById('droneCount').textContent = drones.length;
+
+  if (drones.length === 0) {
+    listEl.innerHTML = `
+      <div class="empty-state">
+        <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+          <path d="M2 17l10 5 10-5"/>
+          <path d="M2 12l10 5 10-5"/>
+        </svg>
+        <div class="empty-title">暂无无人机</div>
+        <div class="empty-desc">系统中暂无在线的无人机</div>
+      </div>
+    `;
+    return;
+  }
+  
+  listEl.innerHTML = drones.map(drone => `
+    <div class="drone-card ${selectedDroneId === drone.id ? 'selected' : ''}" onclick="selectDrone('${drone.id}')">
+      <div class="drone-card-header">
+        <span class="drone-id">${drone.name}</span>
+        <span class="drone-status ${drone.status}">${getStatusText(drone.status)}</span>
+      </div>
+      <div class="drone-model">${drone.model}</div>
+      <div class="drone-info-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        <span>${drone.baseStation}</span>
+      </div>
+      <div class="drone-info-row">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2"/></svg>
+        <span>${drone.battery}%</span>
+      </div>
+      <div class="drone-battery">
+        <div class="battery-level">
+          <div class="battery-fill ${getBatteryClass(drone.battery)}" style="width: ${drone.battery}%"></div>
+        </div>
+        <span class="battery-text">${drone.battery}%</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ============================================================
+//  获取状态文本
+// ============================================================
+function getStatusText(status) {
+  const statusMap = {
+    'online': '在线',
+    'offline': '离线',
+    'flying': '飞行中',
+    'charging': '充电中',
+    'error': '异常'
+  };
+  return statusMap[status] || status;
+}
+
+// ============================================================
+//  获取电池样式类
+// ============================================================
+function getBatteryClass(level) {
+  if (level > 50) return '';
+  if (level > 20) return 'warning';
+  return 'danger';
+}
+
+// ============================================================
+//  在地图中心添加无人机图标
+// ============================================================
+function addCenterDroneIcon() {
+  try {
+    const centerIcon = getCenterDroneIcon();
+
+    const centerMarker = new TMap.MultiMarker({
+      map: map,
+      styles: {
+        center: new TMap.MarkerStyle({
+          width: 64,
+          height: 64,
+          anchor: { x: 32, y: 32 },
+          src: centerIcon
+        })
+      },
+      geometries: [{
+        id: 'center',
+        styleId: 'center',
+        position: new TMap.LatLng(31.2989, 120.5853),
+        properties: {
+          title: '中心无人机'
+        }
+      }]
+    });
+
+    console.log('中心无人机图标添加成功');
+  } catch (error) {
+    console.error('添加中心无人机图标失败:', error);
+  }
+}
+
+// ============================================================
+//  获取中心无人机图标
+// ============================================================
+function getCenterDroneIcon() {
+  const svg = `<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <!-- 外圈脉冲动画 -->
+    <circle cx="32" cy="32" r="30" fill="#1677FF" fill-opacity="0.1" stroke="#1677FF" stroke-width="2">
+      <animate attributeName="r" from="20" to="30" dur="2s" repeatCount="indefinite"/>
+      <animate attributeName="stroke-opacity" from="0.8" to="0.2" dur="2s" repeatCount="indefinite"/>
+    </circle>
+    <!-- 第二圈 -->
+    <circle cx="32" cy="32" r="20" fill="#1677FF" fill-opacity="0.2" stroke="#1677FF" stroke-width="2">
+      <animate attributeName="r" from="12" to="20" dur="2s" repeatCount="indefinite" begin="1s"/>
+      <animate attributeName="stroke-opacity" from="0.6" to="0.1" dur="2s" repeatCount="indefinite" begin="1s"/>
+    </circle>
+    <!-- 中心圆点 -->
+    <circle cx="32" cy="32" r="10" fill="#1677FF"/>
+    <!-- 无人机图标 -->
+    <path d="M32 16v20m0 0l8 5m-8-5l-8 5" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <circle cx="32" cy="41" r="3" fill="white"/>
+  </svg>`;
+
+  return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+}
+
+// ============================================================
+//  在地图上添加无人机标记
+// ============================================================
+function addDroneMarker(drone) {
+  try {
+    // 创建自定义标记样式 - 绿色圆点
+    const markerStyle = new TMap.MarkerStyle({
+      width: 24,
+      height: 24,
+      anchor: { x: 12, y: 12 },
+      src: getDroneIcon(drone.status)
+    });
+
+    console.log('创建标记样式:', drone.id, markerStyle.src.substring(0, 50) + '...');
+
+    const marker = new TMap.MultiMarker({
+      map: map,
+      styles: {
+        drone: markerStyle
+      },
+      geometries: [{
+        id: drone.id,
+        styleId: 'drone',
+        position: new TMap.LatLng(drone.location.lat, drone.location.lng),
+        properties: {
+          title: drone.name,
+          id: drone.id
+        }
+      }]
+    });
+
+    // 添加点击事件
+    marker.on('click', (evt) => {
+      console.log('点击标记:', evt.geometry);
+      const properties = evt.geometry.properties;
+      if (properties && properties.title) {
+        selectDrone(properties.id);
+      }
+    });
+
+    // 添加悬停效果
+    marker.on('mouseover', (evt) => {
+      document.body.style.cursor = 'pointer';
+    });
+
+    marker.on('mouseout', (evt) => {
+      document.body.style.cursor = 'default';
+    });
+
+    markers[drone.id] = marker;
+    console.log('标记添加成功:', drone.id);
+  } catch (error) {
+    console.error('添加无人机标记失败:', drone.id, error);
+  }
+}
+
+// ============================================================
+//  获取无人机图标
+// ============================================================
+function getDroneIcon(status) {
+  // 所有无人机图标统一为绿色圆点
+  const color = '#52C41A';
+
+  // 添加时间戳防止缓存
+  const timestamp = Date.now();
+
+  // 创建简单的绿色圆点图标
+  const svg = `<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <filter id="glow_${timestamp}">
+        <feGaussianBlur stdDeviation="1.5" result="coloredBlur"/>
+        <feMerge>
+          <feMergeNode in="coloredBlur"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+    </defs>
+    <!-- 外圈半透明 -->
+    <circle cx="12" cy="12" r="10" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2"/>
+    <!-- 中心实心圆点 -->
+    <circle cx="12" cy="12" r="6" fill="${color}" filter="url(#glow_${timestamp})"/>
+  </svg>`;
+
+  // 使用UTF-8编码确保中文和特殊字符正确
+  const svgBase64 = btoa(unescape(encodeURIComponent(svg)));
+  console.log('生成无人机图标:', status, svgBase64.substring(0, 50) + '...');
+
+  return `data:image/svg+xml;base64,${svgBase64}`;
+}
+
+// ============================================================
+//  选择无人机
+// ============================================================
+function selectDrone(droneId) {
+  selectedDroneId = droneId;
+  const drone = drones.find(d => d.id === droneId);
+
+  if (!drone) return;
+
+  // 更新列表选中状态
+  document.querySelectorAll('.drone-card').forEach(card => {
+    card.classList.remove('selected');
+  });
+  document.querySelectorAll('.drone-card').forEach(card => {
+    if (card.querySelector('.drone-id').textContent === droneId) {
+      card.classList.add('selected');
+    }
+  });
+
+  // 更新右侧详情
+  renderDroneDetail(drone);
+
+  // 地图定位到无人机
+  map.setCenter(new TMap.LatLng(drone.location.lat, drone.location.lng));
+
+  // 更新地图上的信息面板
+  updateMapDroneInfo(drone);
+}
+
+// ============================================================
+//  更新地图上的无人机信息面板
+// ============================================================
+function updateMapDroneInfo(drone) {
+  const infoPanel = document.getElementById('mapDroneInfo');
+
+  if (!infoPanel) return;
+
+  // 更新信息
+  document.getElementById('mapDroneName').textContent = drone.name;
+  document.getElementById('mapDroneStatus').textContent = getStatusText(drone.status);
+  document.getElementById('mapDroneAltitude').textContent = drone.altitude + ' m';
+  document.getElementById('mapDroneSpeed').textContent = drone.speed + ' km/h';
+  document.getElementById('mapDroneCoords').textContent = drone.location.lat.toFixed(6) + ', ' + drone.location.lng.toFixed(6);
+  document.getElementById('mapDroneBase').textContent = drone.baseStation;
+  document.getElementById('mapDroneBattery').textContent = drone.battery + '%';
+
+  // 如果是飞行中状态,显示航道
+  console.log('检查是否显示航道,无人机状态:', drone.status, '是否有航线信息:', !!drone.routeName);
+  if (drone.status === 'flying' && drone.routeName) {
+    console.log('开始显示航线,无人机:', drone.id);
+    showFlightRoute(drone);
+  } else {
+    console.log('清除航线');
+    clearFlightRoute();
+  }
+
+  // 显示面板
+  infoPanel.style.display = 'block';
+}
+
+// ============================================================
+//  显示飞行航道
+// ============================================================
+function showFlightRoute(drone) {
+  // 清除之前的航道
+  clearFlightRoute();
+
+  console.log('开始绘制航线,无人机:', drone.id);
+  console.log('起点:', drone.startPoint);
+  console.log('当前位置:', drone.currentPoint);
+  console.log('终点:', drone.endPoint);
+
+  try {
+    // 已飞行路径(绿色)
+    const flownPath = new TMap.Polyline({
+      map: map,
+      path: [
+        new TMap.LatLng(drone.startPoint.lat, drone.startPoint.lng),
+        new TMap.LatLng(drone.currentPoint.lat, drone.currentPoint.lng)
+      ],
+      strokeColor: '#52C41A',
+      strokeWidth: 4,
+      lineCap: 'round',
+      zIndex: 1
+    });
+
+    console.log('已飞行路径创建成功');
+
+    // 将要飞行的路径(虚线,蓝色) - 使用 borderDashArray 而不是 borderDash
+    const remainingPath = new TMap.Polyline({
+      map: map,
+      path: [
+        new TMap.LatLng(drone.currentPoint.lat, drone.currentPoint.lng),
+        new TMap.LatLng(drone.endPoint.lat, drone.endPoint.lng)
+      ],
+      strokeColor: '#1677FF',
+      strokeWidth: 4,
+      lineCap: 'round',
+      borderDashArray: [10, 10],
+      zIndex: 1
+    });
+
+    console.log('将要飞行路径创建成功');
+
+    // 添加起点标记
+    const startMarker = new TMap.MultiMarker({
+      map: map,
+      styles: {
+        start: new TMap.MarkerStyle({
+          width: 16,
+          height: 16,
+          anchor: { x: 8, y: 8 },
+          src: getRoutePointIcon('#52C41A')
+        })
+      },
+      geometries: [{
+        id: 'start',
+        styleId: 'start',
+        position: new TMap.LatLng(drone.startPoint.lat, drone.startPoint.lng)
+      }]
+    });
+
+    console.log('起点标记创建成功');
+
+    // 添加终点标记
+    const endMarker = new TMap.MultiMarker({
+      map: map,
+      styles: {
+        end: new TMap.MarkerStyle({
+          width: 16,
+          height: 16,
+          anchor: { x: 8, y: 8 },
+          src: getRoutePointIcon('#B0B8C9')
+        })
+      },
+      geometries: [{
+        id: 'end',
+        styleId: 'end',
+        position: new TMap.LatLng(drone.endPoint.lat, drone.endPoint.lng)
+      }]
+    });
+
+    console.log('终点标记创建成功');
+
+    // 保存航道对象以便清除
+    polylines[drone.id] = {
+      flown: flownPath,
+      remaining: remainingPath,
+      start: startMarker,
+      end: endMarker
+    };
+
+    console.log('航道显示成功:', drone.id);
+
+    // 地图缩放以适应航线
+    const bounds = new TMap.LatLngBounds();
+    bounds.extend(new TMap.LatLng(drone.startPoint.lat, drone.startPoint.lng));
+    bounds.extend(new TMap.LatLng(drone.endPoint.lat, drone.endPoint.lng));
+    map.fitBounds(bounds, { padding: 50 });
+
+  } catch (error) {
+    console.error('显示航道失败:', error);
+    console.error('错误详情:', error.stack);
+  }
+}
+
+// ============================================================
+//  清除飞行航道
+// ============================================================
+function clearFlightRoute() {
+  if (Object.keys(polylines).length === 0) return;
+
+  try {
+    Object.values(polylines).forEach(route => {
+      if (route.flown) route.flown.setMap(null);
+      if (route.remaining) route.remaining.setMap(null);
+      if (route.start) route.start.setMap(null);
+      if (route.end) route.end.setMap(null);
+    });
+    polylines = {};
+  } catch (error) {
+    console.error('清除航道失败:', error);
+  }
+}
+
+// ============================================================
+//  获取航道点图标
+// ============================================================
+function getRoutePointIcon(color) {
+  const svg = `<svg width="16" height="16" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="12" cy="12" r="10" fill="${color}" stroke="white" stroke-width="2"/>
+  </svg>`;
+  return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+}
+
+// ============================================================
+//  关闭地图信息面板
+// ============================================================
+function closeMapInfo() {
+  const infoPanel = document.getElementById('mapDroneInfo');
+  if (infoPanel) {
+    infoPanel.style.display = 'none';
+  }
+}
+
+// ============================================================
+//  渲染无人机详情
+// ============================================================
+function renderDroneDetail(drone) {
+  console.log('渲染无人机详情:', drone.id);
+
+  document.getElementById('selectedDroneTitle').textContent = drone.name;
+
+  const detailEl = document.getElementById('droneDetail');
+  if (!detailEl) {
+    console.error('找不到 droneDetail 元素');
+    return;
+  }
+
+  console.log('无人机数据:', JSON.stringify(drone, null, 2));
+
+  try {
+    detailEl.innerHTML = `
+    <!-- 实时状态 -->
+    <div class="status-indicator">
+      <div class="status-dot ${drone.status} ${drone.status !== 'offline' ? 'online' : ''}"></div>
+      <span class="status-text">${getStatusText(drone.status)}</span>
+    </div>
+
+    <!-- 实时位置 -->
+    <div class="location-card" style="background: linear-gradient(135deg, #f8f9fa 0%, #fff 100%); border: 1px solid #E8ECF2; border-radius: 8px; margin-bottom: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
+      <div class="location-header" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: #E8F0FF; border-bottom: 1px solid rgba(22,119,255,0.1);">
+        <div class="location-icon" style="width: 32px; height: 32px; border-radius: 50%; background: #1677FF; color: white; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 2px 6px rgba(22,119,255,0.3);">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+        </div>
+        <div class="location-title" style="flex: 1; font-size: 13px; font-weight: 600; color: #1A2033;">实时位置</div>
+        <div class="location-status ${drone.status}" style="font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 12px; flex-shrink: 0;">
+          ${getStatusText(drone.status)}
+        </div>
+      </div>
+
+      <!-- 坐标信息 -->
+      <div class="location-coords-box" style="padding: 12px 14px; background: white; border-bottom: 1px solid #F0F2F5;">
+        <div class="coord-row" style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+          <span class="coord-label" style="font-size: 11px; color: #5A6478; font-weight: 500;">纬度</span>
+          <span class="coord-value" style="font-size: 12px; font-weight: 600; color: #1A2033; font-family: Monaco, Consolas, Courier New, monospace;">${drone.location.lat.toFixed(6)}°</span>
+        </div>
+        <div class="coord-row" style="display: flex; align-items: center; justify-content: space-between; padding: 6px 0;">
+          <span class="coord-label" style="font-size: 11px; color: #5A6478; font-weight: 500;">经度</span>
+          <span class="coord-value" style="font-size: 12px; font-weight: 600; color: #1A2033; font-family: Monaco, Consolas, Courier New, monospace;">${drone.location.lng.toFixed(6)}°</span>
+        </div>
+      </div>
+
+      <!-- 实时飞行数据 -->
+      <div class="flight-stats" style="display: flex; align-items: center; gap: 0; padding: 14px; background: white; border-bottom: 1px solid #F0F2F5;">
+        <div class="stat-item" style="flex: 1; display: flex; align-items: center; gap: 8px;">
+          <div class="stat-icon" style="width: 24px; height: 24px; border-radius: 6px; background: #E8F0FF; color: #1677FF; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 19V5M5 12l7-7 7 7"/>
+            </svg>
+          </div>
+          <div class="stat-data" style="flex: 1;">
+            <div class="stat-value" style="font-size: 14px; font-weight: 700; color: #1A2033; line-height: 1.2;">${drone.altitude} m</div>
+            <div class="stat-label" style="font-size: 10px; color: #5A6478; font-weight: 500; margin-top: 2px;">飞行高度</div>
+          </div>
+        </div>
+        <div class="stat-divider" style="width: 1px; height: 24px; background: #F0F2F5; flex-shrink: 0;"></div>
+        <div class="stat-item" style="flex: 1; display: flex; align-items: center; gap: 8px;">
+          <div class="stat-icon" style="width: 24px; height: 24px; border-radius: 6px; background: #E8F0FF; color: #1677FF; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="12 6 12 12 16 14"/>
+            </svg>
+          </div>
+          <div class="stat-data" style="flex: 1;">
+            <div class="stat-value" style="font-size: 14px; font-weight: 700; color: #1A2033; line-height: 1.2;">${drone.speed} km/h</div>
+            <div class="stat-label" style="font-size: 10px; color: #5A6478; font-weight: 500; margin-top: 2px;">飞行速度</div>
+          </div>
+        </div>
+        <div class="stat-divider" style="width: 1px; height: 24px; background: #F0F2F5; flex-shrink: 0;"></div>
+        <div class="stat-item" style="flex: 1; display: flex; align-items: center; gap: 8px;">
+          <div class="stat-icon" style="width: 24px; height: 24px; border-radius: 6px; background: #E8F0FF; color: #1677FF; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+              <circle cx="12" cy="10" r="3"/>
+            </svg>
+          </div>
+          <div class="stat-data" style="flex: 1;">
+            <div class="stat-value" style="font-size: 14px; font-weight: 700; color: #1A2033; line-height: 1.2;">${(drone.distance / 1000).toFixed(2)} km</div>
+            <div class="stat-label" style="font-size: 10px; color: #5A6478; font-weight: 500; margin-top: 2px;">飞行距离</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 位置更新时间 -->
+      <div class="location-footer" style="display: flex; align-items: center; gap: 6px; padding: 10px 14px; background: rgba(22,119,255,0.03); border-top: 1px solid rgba(22,119,255,0.1);">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="opacity: 0.6;">
+          <circle cx="12" cy="12" r="10"/>
+          <polyline points="12 6 12 12 16 14"/>
+        </svg>
+        <span style="font-size: 11px; color: #5A6478;">最后更新: ${drone.lastUpdate}</span>
+      </div>
+    </div>
+
+    <!-- 基本信息 -->
+    <div class="info-card">
+      <div class="info-card-title">基本信息</div>
+      <div class="info-grid">
+        <div class="info-item">
+          <span class="info-label">机型</span>
+          <span class="info-value">${drone.model}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">序列号</span>
+          <span class="info-value" style="font-size:11px;">${drone.serialNumber}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">所属基站</span>
+          <span class="info-value">${drone.baseStation}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">固件版本</span>
+          <span class="info-value" style="font-size:11px;">${drone.firmware}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 飞行数据 -->
+    <div class="info-card">
+      <div class="info-card-title">飞行数据</div>
+      <div class="info-grid">
+        <div class="info-item">
+          <span class="info-label">飞行高度</span>
+          <span class="info-value primary">${drone.altitude} m</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">最高高度</span>
+          <span class="info-value">${drone.maxAltitude} m</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">飞行速度</span>
+          <span class="info-value">${drone.speed} km/h</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">飞行距离</span>
+          <span class="info-value">${(drone.distance / 1000).toFixed(2)} km</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">飞行时长</span>
+          <span class="info-value">${drone.flightTime}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">总飞行次数</span>
+          <span class="info-value">${drone.totalFlights} 次</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 载荷和温度 -->
+    <div class="info-card">
+      <div class="info-card-title">载荷和温度</div>
+      <div class="info-grid">
+        <div class="info-item">
+          <span class="info-label">当前载荷</span>
+          <span class="info-value">${drone.currentPayload} kg</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">最大载荷</span>
+          <span class="info-value">${drone.maxPayload} kg</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">机身温度</span>
+          <span class="info-value ${drone.temperature > 50 ? 'error' : drone.temperature > 45 ? 'warning' : 'success'}">${drone.temperature}°C</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">存储使用</span>
+          <span class="info-value">${drone.storageUsed} GB</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 信号和电源 -->
+    <div class="info-card">
+      <div class="info-card-title">系统状态</div>
+      <div class="info-grid">
+        <div class="info-item">
+          <span class="info-label">信号强度</span>
+          <span class="info-value success">${drone.signal}%</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">电池电量</span>
+          <span class="info-value ${getBatteryClass(drone.battery)}">${drone.battery}%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 任务信息 -->
+    <div class="info-card">
+      <div class="info-card-title">任务信息</div>
+      <div class="info-grid">
+        <div class="info-item">
+          <span class="info-label">当前任务</span>
+          <span class="info-value">${drone.mission}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">飞行模式</span>
+          <span class="info-value">${drone.flightMode}</span>
+        </div>
+      </div>
+    </div>
+
+    ${drone.status === 'flying' && drone.routeName ? `
+    <!-- 航线信息 -->
+    <div class="info-card" style="border-left: 3px solid var(--primary);">
+      <div class="info-card-title" style="color:var(--primary);">航线信息</div>
+      <div class="info-grid">
+        <div class="info-item" style="grid-column: 1/-1;">
+          <span class="info-label">航线名称</span>
+          <span class="info-value primary" style="font-size:14px;">${drone.routeName}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">航线进度</span>
+          <span class="info-value">${drone.routeProgress}%</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">已飞行</span>
+          <span class="info-value">${(drone.flownDistance / 1000).toFixed(2)} km</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">总航程</span>
+          <span class="info-value">${(drone.totalDistance / 1000).toFixed(2)} km</span>
+        </div>
+        <div class="info-item" style="grid-column: 1/-1; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-light);">
+          <span class="info-label">航线路径</span>
+        </div>
+        <div class="info-item" style="grid-column: 1/-1;">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary);">
+            <span style="color: #52C41A; font-weight: 600;">●</span>
+            <span>起点: ${drone.startPoint.lat.toFixed(6)}, ${drone.startPoint.lng.toFixed(6)}</span>
+          </div>
+        </div>
+        <div class="info-item" style="grid-column: 1/-1;">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary);">
+            <span style="color: #1677FF; font-weight: 600;">●</span>
+            <span>当前位置: ${drone.currentPoint.lat.toFixed(6)}, ${drone.currentPoint.lng.toFixed(6)}</span>
+          </div>
+        </div>
+        <div class="info-item" style="grid-column: 1/-1;">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary);">
+            <span style="color: #B0B8C9; font-weight: 600;">○</span>
+            <span>终点: ${drone.endPoint.lat.toFixed(6)}, ${drone.endPoint.lng.toFixed(6)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    ` : ''}
+
+    ${drone.status === 'flying' && drone.orderNumber ? `
+    <!-- 运单信息 -->
+    <div class="info-card" style="border-left: 3px solid var(--primary);">
+      <div class="info-card-title" style="color:var(--primary);">运单信息</div>
+      <div class="info-grid">
+        <div class="info-item" style="grid-column: 1/-1;">
+          <span class="info-label">运单编号</span>
+          <span class="info-value primary" style="font-size:14px;">${drone.orderNumber}</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">货物重量</span>
+          <span class="info-value">${drone.cargoWeight} kg</span>
+        </div>
+        <div class="info-item">
+          <span class="info-label">货物尺寸</span>
+          <span class="info-value">${drone.cargoDimensions.length} × ${drone.cargoDimensions.width} × ${drone.cargoDimensions.height} cm</span>
+        </div>
+      </div>
+    </div>
+    ` : ''}
+
+    <!-- 控制按钮 -->
+    <div class="control-group">
+      <button class="btn btn-primary control-btn" onclick="takeoff()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l10 10-10 10-10-10z"/></svg>
+        起飞
+      </button>
+      <button class="btn btn-default control-btn" onclick="land()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22l10-10-10-10-10 10z"/></svg>
+        降落
+      </button>
+      <button class="btn btn-default control-btn" onclick="hover()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
+        悬停
+      </button>
+      <button class="btn btn-default control-btn" onclick="returnToBase()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        返航
+      </button>
+      <button class="btn btn-warning control-btn control-btn-full" onclick="cancelMission()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+        取消任务
+      </button>
+    </div>
+  `;
+
+  } catch (error) {
+    console.error('渲染无人机详情时出错:', error);
+    detailEl.innerHTML = `
+      <div style="padding: 20px; text-align: center; color: var(--error);">
+        <div style="font-size: 14px; font-weight: 600; margin-bottom: 8px;">渲染失败</div>
+        <div style="font-size: 12px;">${error.message}</div>
+      </div>
+    `;
+  }
+}
+
+// ============================================================
+//  地图操作
+// ============================================================
+function mapZoomIn() {
+  map.setZoom(map.getZoom() + 1);
+}
+
+function mapZoomOut() {
+  map.setZoom(map.getZoom() - 1);
+}
+
+function showAllDrones() {
+  if (drones.length === 0) return;
+  
+  const bounds = new TMap.LatLngBounds();
+  drones.forEach(drone => {
+    bounds.extend(new TMap.LatLng(drone.location.lat, drone.location.lng));
+  });
+  map.fitBounds(bounds);
+}
+
+function focusSelected() {
+  if (!selectedDroneId) return;
+  const drone = drones.find(d => d.id === selectedDroneId);
+  if (drone) {
+    map.setCenter(new TMap.LatLng(drone.location.lat, drone.location.lng));
+    map.setZoom(16);
+  }
+}
+
+// ============================================================
+//  控制操作
+// ============================================================
+function takeoff() {
+  if (!selectedDroneId) {
+    alert('请先选择无人机');
+    return;
+  }
+  alert('起飞指令已发送: ' + selectedDroneId);
+}
+
+function land() {
+  if (!selectedDroneId) {
+    alert('请先选择无人机');
+    return;
+  }
+  alert('降落指令已发送: ' + selectedDroneId);
+}
+
+function hover() {
+  if (!selectedDroneId) {
+    alert('请先选择无人机');
+    return;
+  }
+  alert('悬停指令已发送: ' + selectedDroneId);
+}
+
+function returnToBase() {
+  if (!selectedDroneId) {
+    alert('请先选择无人机');
+    return;
+  }
+  alert('返航指令已发送: ' + selectedDroneId);
+}
+
+function cancelMission() {
+  if (!selectedDroneId) {
+    alert('请先选择无人机');
+    return;
+  }
+  if (confirm('确定要取消当前任务吗？')) {
+    alert('任务已取消: ' + selectedDroneId);
+  }
+}
+
+function refreshData() {
+  alert('数据已刷新');
+}
+
+// ============================================================
+//  页面加载完成后初始化
+// ============================================================
+window.onload = function() {
+  console.log('飞控管理页面加载中...');
+  try {
+    initMap();
+    console.log('地图初始化完成');
+  } catch (error) {
+    console.error('初始化错误:', error);
+  }
+};
+</script>
+
+<script>
+// 确保页面加载后立即初始化
+(function() {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initPage);
+  } else {
+    initPage();
+  }
+
+  function initPage() {
+    console.log('飞控管理页面初始化开始...');
+    try {
+      // 检查是否已初始化
+      if (typeof map === 'undefined') {
+        initMap();
+        console.log('地图和列表初始化完成');
+      }
+    } catch (error) {
+      console.error('初始化错误:', error);
+    }
+  }
+})();
+</script>
+</body>
+</html>

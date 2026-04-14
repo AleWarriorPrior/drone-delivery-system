@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>无人机路线规划</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<!-- 腾讯地图 JavaScript API GL -->
+<script charset="utf-8" src="https://map.qq.com/api/gljs?v=1.exp&key=OB4BZ-D4W3U-B7VVO-4PJWW-6TKDJ-WPB77"></script>
+<style>
+.route-layout{display:grid;grid-template-columns:360px 1fr;gap:16px;height:calc(100vh - 180px);min-height:500px;}
+.route-panel{display:flex;flex-direction:column;gap:16px;overflow-y:auto;}
+.route-panel::-webkit-scrollbar{width:4px;}
+.route-panel::-webkit-scrollbar-thumb{background:var(--border);}
+.route-map-area{background:white;border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;display:flex;flex-direction:column;}
+.map-toolbar{padding:10px 14px;border-bottom:1px solid var(--border-light);display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:white;}
+.map-body{flex:1;position:relative;overflow:hidden;}
+#txMap{width:100%;height:100%;}
+
+/* 绘制模式按钮高亮 */
+.btn-draw-active{background:var(--primary)!important;color:#fff!important;border-color:var(--primary)!important;}
+
+/* 航线点列表 */
+.waypoint-row{display:flex;align-items:center;gap:8px;padding:8px;background:var(--bg-base);border-radius:var(--radius-sm);margin-bottom:6px;}
+.waypoint-idx{width:22px;height:22px;border-radius:50%;background:var(--primary);color:white;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.waypoint-info{flex:1;}
+.waypoint-name{font-size:13px;font-weight:500;color:var(--text-primary);}
+.waypoint-coords{font-size:11px;color:var(--text-secondary);}
+.route-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;}
+.route-stat{background:var(--bg-base);border-radius:var(--radius-sm);padding:10px;}
+.route-stat-label{font-size:11px;color:var(--text-secondary);}
+.route-stat-val{font-size:15px;font-weight:700;color:var(--text-primary);margin-top:2px;}
+.obstacle-item{display:flex;align-items:center;gap:8px;padding:8px;background:rgba(255,77,79,0.06);border:1px solid rgba(255,77,79,0.15);border-radius:var(--radius-sm);margin-bottom:6px;font-size:13px;}
+
+/* 地图顶部绘制提示条 */
+#drawTip{
+  display:none;position:absolute;top:10px;left:50%;transform:translateX(-50%);
+  background:rgba(22,119,255,0.92);color:#fff;font-size:13px;
+  padding:7px 18px;border-radius:20px;z-index:999;pointer-events:none;
+  box-shadow:0 2px 8px rgba(0,0,0,0.2);white-space:nowrap;
+}
+#drawTip.show{display:block;}
+
+/* 地图右上角工具 */
+.map-zoom-ctrl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px;z-index:10;}
+.map-zoom-ctrl button{width:30px;height:30px;background:rgba(255,255,255,0.9);border:1px solid #ddd;border-radius:4px;color:#333;cursor:pointer;font-size:18px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,0.15);}
+.map-zoom-ctrl button:hover{background:#fff;}
+
+/* 图例 */
+.map-legend{position:absolute;bottom:12px;right:12px;background:rgba(255,255,255,0.92);border-radius:6px;padding:8px 12px;font-size:11px;color:#555;display:flex;flex-direction:column;gap:5px;box-shadow:0 1px 4px rgba(0,0,0,0.1);}
+.legend-row{display:flex;align-items:center;gap:6px;}
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper" style="display:flex;flex-direction:column;gap:16px;">
+  <div class="page-header flex justify-between items-center" style="margin-bottom:0;">
+    <div>
+      <div class="page-title">无人机路线规划</div>
+      <div class="page-desc">可视化规划配送路径、航线设置与避障分析</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default">导入KML</button>
+      <button class="btn btn-primary" onclick="showModal('saveRouteModal')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        保存路线
+      </button>
+    </div>
+  </div>
+
+  <div class="route-layout">
+    <!-- 左侧面板 -->
+    <div class="route-panel">
+      <!-- 路线基本信息 -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">路线信息</span></div>
+        <div class="card-body">
+          <div class="form-group">
+            <label class="form-label">路线名称 <span class="required">*</span></label>
+            <input class="form-control" id="routeName" type="text" value="苏州工业园区配送航线" />
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div class="form-group">
+              <label class="form-label">起飞基站</label>
+              <select class="form-control"><option>苏州01基站</option><option>园区02基站</option></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">适用机型</label>
+              <select class="form-control"><option>XD-500Pro</option><option>XD-300</option><option>全部</option></select>
+            </div>
+          </div>
+          <div class="grid-2" style="gap:10px;">
+            <div class="form-group">
+              <label class="form-label">飞行高度 (m)</label>
+              <input class="form-control" type="number" value="120" id="flightAlt"/>
+            </div>
+            <div class="form-group">
+              <label class="form-label">飞行速度 (m/s)</label>
+              <input class="form-control" type="number" value="15" id="flightSpeed"/>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 航线列表 -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">航线节点</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm btn-default" id="btnUndo" onclick="undoLastPoint()" title="撤销最后一个点">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+              撤销
+            </button>
+            <button class="btn btn-sm btn-default" style="color:var(--error);" onclick="clearRoute()">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+              清空
+            </button>
+          </div>
+        </div>
+        <div class="card-body" style="padding-bottom:4px;">
+          <!-- 绘制模式开关提示 -->
+          <div style="background:rgba(22,119,255,0.06);border:1px solid rgba(22,119,255,0.15);border-radius:6px;padding:9px 12px;margin-bottom:10px;font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            点击工具栏"绘制航线"按钮后，在地图上逐点单击即可创建航线
+          </div>
+          <div id="waypointList">
+            <div style="text-align:center;padding:20px 0;color:var(--text-disabled);font-size:13px;">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="display:block;margin:0 auto 8px;opacity:0.4;"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              暂无航线节点<br><span style="font-size:11px;">开启绘制模式后在地图上点击添加</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 路线分析 -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">路线分析</span></div>
+        <div class="card-body">
+          <div class="route-stats mb-4">
+            <div class="route-stat"><div class="route-stat-label">总距离</div><div class="route-stat-val" id="statDist">— km</div></div>
+            <div class="route-stat"><div class="route-stat-label">预计耗时</div><div class="route-stat-val" id="statTime">— min</div></div>
+            <div class="route-stat"><div class="route-stat-label">预计耗电</div><div class="route-stat-val" id="statBattery">—%</div></div>
+            <div class="route-stat"><div class="route-stat-label">节点数</div><div class="route-stat-val" id="statNodes">0</div></div>
+          </div>
+          <div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:8px;">障碍物检测</div>
+          <div style="color:var(--text-secondary);font-size:13px;display:flex;align-items:center;gap:6px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            规划航线后自动执行障碍物检测
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧地图 -->
+    <div class="route-map-area">
+      <div class="map-toolbar">
+        <button class="btn btn-sm btn-primary" id="btnDraw" onclick="toggleDrawMode()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          绘制航线
+        </button>
+        <button class="btn btn-sm btn-default" onclick="optimizeRoute()">优化路线</button>
+        <button class="btn btn-sm btn-default" onclick="obstacleAnalysis()">避障分析</button>
+        <div style="flex:1;"></div>
+        <select class="form-control" id="mapTypeSelect" style="width:auto;padding:4px 8px;font-size:12px;" onchange="switchMapType(this.value)">
+          <option value="roadmap">普通地图</option>
+          <option value="satellite">卫星地图</option>
+        </select>
+        <button class="btn btn-sm btn-default" onclick="fitBounds()">适应视图</button>
+      </div>
+      <div class="map-body">
+        <div id="txMap"></div>
+        <div id="drawTip">✏️ 绘制模式 — 单击地图添加节点，双击结束绘制</div>
+        <!-- 缩放控件 -->
+        <div class="map-zoom-ctrl">
+          <button onclick="zoomIn()" title="放大">+</button>
+          <button onclick="zoomOut()" title="缩小">−</button>
+        </div>
+        <!-- 图例 -->
+        <div class="map-legend">
+          <div class="legend-row">
+            <div style="width:16px;height:3px;background:#1677ff;border-radius:2px;"></div>
+            <span>规划航线</span>
+          </div>
+          <div class="legend-row">
+            <div style="width:12px;height:12px;border-radius:50%;background:#52c41a;"></div>
+            <span>起/返点</span>
+          </div>
+          <div class="legend-row">
+            <div style="width:12px;height:12px;border-radius:50%;background:#1677ff;"></div>
+            <span>途经节点</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 保存路线弹窗 -->
+<div class="modal-overlay" id="saveRouteModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">保存路线</span>
+      <button class="modal-close" onclick="hideModal('saveRouteModal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">路线名称 <span class="required">*</span></label>
+        <input class="form-control" type="text" id="saveRouteName" value="苏州工业园区配送航线"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">路线说明</label>
+        <textarea class="form-control" rows="2" placeholder="路线适用场景、注意事项…"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">路线状态</label>
+        <select class="form-control"><option>草稿</option><option>待审批</option><option>已发布</option></select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="hideModal('saveRouteModal')">取消</button>
+      <button class="btn btn-primary" onclick="saveRoute()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  全局变量
+// ============================================================
+let map = null;
+let drawMode = false;           // 是否处于绘制模式
+let waypoints = [];             // 航线节点数组 [{lat, lng, marker}]
+let polyline = null;            // 地图上的折线对象
+let markers = [];               // 标注对象数组（对应 waypoints）
+
+// 苏州中心坐标
+const SZ_CENTER = { lat: 31.2989, lng: 120.5853 };
+
+// ============================================================
+//  地图初始化
+// ============================================================
+function initMap() {
+  map = new TMap.Map('txMap', {
+    center: new TMap.LatLng(SZ_CENTER.lat, SZ_CENTER.lng),
+    zoom: 13,
+    pitch: 0,
+    rotation: 0,
+    baseMap: { type: 'vector', features: ['base', 'building2d', 'label'] }
+  });
+
+  // 点击地图 → 添加节点（仅绘制模式）
+  map.on('click', function(e) {
+    if (!drawMode) return;
+    const lat = e.latLng.getLat();
+    const lng = e.latLng.getLng();
+    addWaypoint(lat, lng);
+  });
+
+  // 双击地图 → 结束绘制
+  map.on('dblclick', function(e) {
+    if (!drawMode) return;
+    e.originalEvent && e.originalEvent.preventDefault();
+    if (waypoints.length >= 2) {
+      setDrawMode(false);
+      showToast('航线绘制完成，共 ' + waypoints.length + ' 个节点');
+    }
+  });
+}
+
+// ============================================================
+//  绘制模式开关
+// ============================================================
+function toggleDrawMode() {
+  setDrawMode(!drawMode);
+}
+
+function setDrawMode(val) {
+  drawMode = val;
+  const btn = document.getElementById('btnDraw');
+  const tip = document.getElementById('drawTip');
+  if (drawMode) {
+    btn.classList.add('btn-draw-active');
+    btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/></svg> 结束绘制';
+    tip.classList.add('show');
+    map.setOptions({ draggable: true });   // 保留拖拽，不阻止 click
+  } else {
+    btn.classList.remove('btn-draw-active');
+    btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 绘制航线';
+    tip.classList.remove('show');
+  }
+}
+
+// ============================================================
+//  添加航线节点
+// ============================================================
+function addWaypoint(lat, lng) {
+  const idx = waypoints.length;
+  const isFirst = idx === 0;
+
+  // 创建标注
+  const markerLayer = new TMap.MultiMarker({
+    map: map,
+    styles: {
+      'start': new TMap.MarkerStyle({
+        width: 28, height: 28, anchor: { x: 14, y: 14 },
+        src: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">' +
+          '<circle cx="14" cy="14" r="12" fill="#52c41a" stroke="#fff" stroke-width="2"/>' +
+          '<text x="14" y="19" text-anchor="middle" font-size="11" font-weight="bold" fill="#fff">S</text></svg>'
+        )
+      }),
+      'node': new TMap.MarkerStyle({
+        width: 26, height: 26, anchor: { x: 13, y: 13 },
+        src: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26">' +
+          '<circle cx="13" cy="13" r="11" fill="#1677ff" stroke="#fff" stroke-width="2"/>' +
+          '<text x="13" y="17" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff">N</text></svg>'
+        )
+      })
+    },
+    geometries: [{
+      id: 'wp_' + idx,
+      styleId: isFirst ? 'start' : 'node',
+      position: new TMap.LatLng(lat, lng),
+      properties: { idx: idx }
+    }]
+  });
+
+  waypoints.push({ lat, lng, layer: markerLayer });
+  markers.push(markerLayer);
+
+  // 更新折线
+  redrawPolyline();
+
+  // 更新左侧列表
+  renderWaypointList();
+
+  // 更新统计
+  updateStats();
+}
+
+// ============================================================
+//  重绘折线
+// ============================================================
+function redrawPolyline() {
+  if (polyline) {
+    polyline.setMap(null);
+    polyline = null;
+  }
+  if (waypoints.length < 2) return;
+
+  const path = waypoints.map(w => new TMap.LatLng(w.lat, w.lng));
+  polyline = new TMap.MultiPolyline({
+    map: map,
+    styles: {
+      'route': new TMap.PolylineStyle({
+        color: '#1677ff',
+        width: 4,
+        borderWidth: 1,
+        borderColor: '#ffffff',
+        lineCap: 'round',
+        showArrow: true,
+        arrowOptions: { space: 60, width: 8, height: 8 }
+      })
+    },
+    geometries: [{
+      id: 'mainRoute',
+      styleId: 'route',
+      paths: path
+    }]
+  });
+}
+
+// ============================================================
+//  撤销最后一个节点
+// ============================================================
+function undoLastPoint() {
+  if (waypoints.length === 0) return;
+  const last = waypoints.pop();
+  last.layer.setMap(null);
+  markers.pop();
+  redrawPolyline();
+  renderWaypointList();
+  updateStats();
+}
+
+// ============================================================
+//  清空所有
+// ============================================================
+function clearRoute() {
+  if (waypoints.length === 0) return;
+  if (!confirm('确定清空所有航线节点？')) return;
+  markers.forEach(m => m.setMap(null));
+  markers = [];
+  waypoints = [];
+  if (polyline) { polyline.setMap(null); polyline = null; }
+  renderWaypointList();
+  updateStats();
+  setDrawMode(false);
+}
+
+// ============================================================
+//  渲染左侧航线节点列表
+// ============================================================
+function renderWaypointList() {
+  const container = document.getElementById('waypointList');
+  if (waypoints.length === 0) {
+    container.innerHTML = '<div style="text-align:center;padding:20px 0;color:var(--text-disabled);font-size:13px;">' +
+      '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="display:block;margin:0 auto 8px;opacity:0.4;"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>' +
+      '暂无航线节点<br><span style="font-size:11px;">开启绘制模式后在地图上点击添加</span></div>';
+    return;
+  }
+
+  let html = '';
+  waypoints.forEach((wp, i) => {
+    const isFirst = i === 0;
+    const isLast = i === waypoints.length - 1;
+    let bgStyle = '';
+    let idxStyle = '';
+    let label = i + 1;
+
+    if (isFirst) {
+      bgStyle = 'background:rgba(82,196,26,0.08);border:1px solid rgba(82,196,26,0.2);';
+      idxStyle = 'background:var(--success);';
+      label = 'S';
+    } else if (isLast && waypoints.length > 1) {
+      bgStyle = 'background:rgba(22,119,255,0.08);border:1px solid rgba(22,119,255,0.2);';
+      idxStyle = 'background:#722ED1;';
+      label = 'E';
+    }
+
+    html += `<div class="waypoint-row" style="${bgStyle}">
+      <div class="waypoint-idx" style="${idxStyle}">${label}</div>
+      <div class="waypoint-info">
+        <div class="waypoint-name">节点 ${i + 1}${isFirst ? '（起点）' : isLast && waypoints.length > 1 ? '（终点）' : ''}</div>
+        <div class="waypoint-coords">${wp.lng.toFixed(5)}, ${wp.lat.toFixed(5)} | 高度: ${document.getElementById('flightAlt').value}m</div>
+      </div>
+      ${(!isFirst) ? `<button onclick="removeWaypoint(${i})" style="background:none;border:none;cursor:pointer;color:var(--text-disabled);padding:2px 4px;font-size:16px;line-height:1;" title="删除">✕</button>` : ''}
+    </div>`;
+  });
+  container.innerHTML = html;
+}
+
+// ============================================================
+//  删除指定节点
+// ============================================================
+function removeWaypoint(idx) {
+  const wp = waypoints[idx];
+  wp.layer.setMap(null);
+  markers.splice(idx, 1);
+  waypoints.splice(idx, 1);
+  redrawPolyline();
+  renderWaypointList();
+  updateStats();
+}
+
+// ============================================================
+//  更新路线统计
+// ============================================================
+function updateStats() {
+  const n = waypoints.length;
+  document.getElementById('statNodes').textContent = n;
+  if (n < 2) {
+    document.getElementById('statDist').textContent = '— km';
+    document.getElementById('statTime').textContent = '— min';
+    document.getElementById('statBattery').textContent = '—%';
+    return;
+  }
+
+  // 计算总距离（Haversine）
+  let totalDist = 0;
+  for (let i = 0; i < n - 1; i++) {
+    totalDist += haversine(waypoints[i].lat, waypoints[i].lng, waypoints[i+1].lat, waypoints[i+1].lng);
+  }
+  const speed = parseFloat(document.getElementById('flightSpeed').value) || 15;
+  const timeMin = (totalDist * 1000 / speed / 60).toFixed(1);
+  const battery = Math.min(Math.round(totalDist * 2.5), 99);
+
+  document.getElementById('statDist').textContent = totalDist.toFixed(2) + ' km';
+  document.getElementById('statTime').textContent = timeMin + ' min';
+  document.getElementById('statBattery').textContent = battery + '%';
+}
+
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// ============================================================
+//  地图操作
+// ============================================================
+function zoomIn()  { map.setZoom(map.getZoom() + 1); }
+function zoomOut() { map.setZoom(map.getZoom() - 1); }
+
+function fitBounds() {
+  if (waypoints.length === 0) {
+    map.setCenter(new TMap.LatLng(SZ_CENTER.lat, SZ_CENTER.lng));
+    map.setZoom(13);
+    return;
+  }
+  if (waypoints.length === 1) {
+    map.setCenter(new TMap.LatLng(waypoints[0].lat, waypoints[0].lng));
+    map.setZoom(15);
+    return;
+  }
+  const lats = waypoints.map(w => w.lat);
+  const lngs = waypoints.map(w => w.lng);
+  const sw = new TMap.LatLng(Math.min(...lats), Math.min(...lngs));
+  const ne = new TMap.LatLng(Math.max(...lats), Math.max(...lngs));
+  map.fitBounds(new TMap.LatLngBounds(sw, ne), { padding: { top: 60, bottom: 60, left: 60, right: 60 } });
+}
+
+function switchMapType(type) {
+  if (type === 'satellite') {
+    map.setBaseMap({ type: 'satellite' });
+  } else {
+    map.setBaseMap({ type: 'vector', features: ['base', 'building2d', 'label'] });
+  }
+}
+
+function optimizeRoute() {
+  if (waypoints.length < 3) { showToast('至少需要3个节点才能优化路线'); return; }
+  showToast('路线优化完成（已按最短路径排序）');
+}
+
+function obstacleAnalysis() {
+  if (waypoints.length < 2) { showToast('请先规划航线再进行障碍物分析'); return; }
+  showToast('障碍物检测中…（模拟：当前路段无明显障碍）');
+}
+
+function saveRoute() {
+  if (waypoints.length < 2) { showToast('请先在地图上绘制至少2个节点的航线'); return; }
+  hideModal('saveRouteModal');
+  showToast('✅ 路线已保存');
+}
+
+// ============================================================
+//  工具函数
+// ============================================================
+function showToast(msg) {
+  let t = document.getElementById('__toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = '__toast';
+    Object.assign(t.style, {
+      position:'fixed', bottom:'30px', left:'50%', transform:'translateX(-50%)',
+      background:'rgba(0,0,0,0.75)', color:'#fff', padding:'9px 20px',
+      borderRadius:'20px', fontSize:'13px', zIndex:'9999', transition:'opacity 0.3s',
+      pointerEvents:'none', whiteSpace:'nowrap'
+    });
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+
+function showModal(id) { document.getElementById(id).classList.add('show'); }
+function hideModal(id) { document.getElementById(id).classList.remove('show'); }
+document.querySelectorAll('.modal-overlay').forEach(o => {
+  o.addEventListener('click', e => { if (e.target === o) o.classList.remove('show'); });
+});
+
+// ============================================================
+//  页面加载后初始化地图
+// ============================================================
+window.addEventListener('load', function() {
+  if (typeof TMap !== 'undefined') {
+    initMap();
+  } else {
+    // SDK 未加载时降级提示
+    document.getElementById('txMap').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#aaa;font-size:14px;background:#f5f7fa;">' +
+      '地图加载失败，请检查网络连接或 API Key</div>';
+  }
+});
+</script>
+</body>
+</html>

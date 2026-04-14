@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>无人机详情</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<style>
+/* ====== 详情页布局 ====== */
+.detail-layout { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
+.detail-left { display: flex; flex-direction: column; gap: 16px; }
+.detail-right { display: flex; flex-direction: column; gap: 16px; }
+
+/* ====== 面包屑 ====== */
+.breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); margin-bottom: 4px; }
+.breadcrumb a { color: var(--primary); cursor: pointer; text-decoration: none; }
+.breadcrumb a:hover { text-decoration: underline; }
+.breadcrumb-sep { color: var(--text-disabled); }
+
+/* ====== 图片卡片 ====== */
+.photo-card { background: white; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.photo-main { position: relative; width: 100%; height: 220px; background: linear-gradient(135deg, #EBF2FF 0%, #D6E8FF 100%); display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
+.photo-main img { width: 100%; height: 100%; object-fit: cover; }
+.photo-placeholder { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-secondary); }
+.photo-placeholder-icon { width: 64px; height: 64px; border-radius: 50%; background: rgba(22,119,255,0.1); display: flex; align-items: center; justify-content: center; }
+.photo-hover-mask { position: absolute; inset: 0; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s; }
+.photo-main:hover .photo-hover-mask { opacity: 1; }
+.photo-hover-text { color: white; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.photo-thumbs { display: flex; gap: 8px; padding: 12px; }
+.photo-thumb { width: 56px; height: 56px; border-radius: var(--radius-sm); border: 2px solid transparent; background: var(--bg-base); overflow: hidden; cursor: pointer; transition: border-color 0.15s; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.photo-thumb.active { border-color: var(--primary); }
+.photo-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.photo-thumb-add { border: 2px dashed var(--border); background: white; color: var(--text-disabled); font-size: 22px; transition: all 0.2s; }
+.photo-thumb-add:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+.photo-upload-input { display: none; }
+.photo-actions { padding: 0 12px 12px; display: flex; gap: 8px; }
+
+/* ====== 状态卡片 ====== */
+.status-badge-lg { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 20px; font-size: 13px; font-weight: 600; }
+
+/* ====== 信息面板 ====== */
+.info-section { background: white; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.info-section-header { padding: 14px 18px; border-bottom: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; }
+.info-section-title { font-size: 14px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
+.info-section-title svg { color: var(--primary); }
+.info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.info-item { padding: 14px 18px; border-bottom: 1px solid var(--border-light); }
+.info-item:nth-last-child(-n+2) { border-bottom: none; }
+.info-item.full { grid-column: 1 / -1; }
+.info-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.info-val { font-size: 14px; font-weight: 500; color: var(--text-primary); }
+.info-val.editable { cursor: text; }
+.info-val.editable:hover { color: var(--primary); }
+
+/* 编辑态 */
+.edit-input { width: 100%; border: 1px solid var(--primary); border-radius: 6px; padding: 5px 8px; font-size: 14px; font-weight: 500; outline: none; background: var(--primary-light); color: var(--text-primary); font-family: inherit; }
+.edit-select { width: 100%; border: 1px solid var(--primary); border-radius: 6px; padding: 5px 8px; font-size: 14px; font-weight: 500; outline: none; background: var(--primary-light); color: var(--text-primary); font-family: inherit; }
+
+/* ====== 电量条 ====== */
+.battery-row { display: flex; align-items: center; gap: 10px; }
+.battery-bar-wrap { flex: 1; height: 8px; background: var(--bg-base); border-radius: 4px; overflow: hidden; }
+.battery-bar { height: 100%; border-radius: 4px; transition: width 0.5s; }
+
+/* ====== 飞行数据 ====== */
+.flight-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 16px 18px; }
+.flight-stat { text-align: center; padding: 14px 8px; background: var(--bg-base); border-radius: var(--radius-sm); }
+.flight-stat-val { font-size: 22px; font-weight: 700; color: var(--primary); line-height: 1; }
+.flight-stat-label { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+
+/* ====== 标签页 ====== */
+.tab-bar { display: flex; border-bottom: 1px solid var(--border); padding: 0 18px; gap: 0; }
+.tab-item { padding: 12px 16px; font-size: 13px; color: var(--text-secondary); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s; white-space: nowrap; }
+.tab-item:hover { color: var(--primary); }
+.tab-item.active { color: var(--primary); font-weight: 600; border-bottom-color: var(--primary); }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ====== 记录表格 ====== */
+.record-table-wrap { padding: 16px 18px; }
+.record-empty { text-align: center; padding: 40px; color: var(--text-secondary); }
+
+/* ====== 浮动保存栏 ====== */
+.save-bar { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: white; border: 1px solid var(--border); border-radius: 40px; padding: 10px 20px; display: flex; align-items: center; gap: 12px; box-shadow: var(--shadow-lg); z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; transform: translateX(-50%) translateY(12px); }
+.save-bar.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+.save-bar-tip { font-size: 13px; color: var(--text-secondary); }
+
+/* ====== 图片删除按钮 ====== */
+.thumb-del { position: absolute; top: -4px; right: -4px; width: 16px; height: 16px; border-radius: 50%; background: var(--error); color: white; font-size: 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; display: none; line-height: 1; }
+.photo-thumb-wrap { position: relative; }
+.photo-thumb-wrap:hover .thumb-del { display: flex; }
+
+/* ====== 图片拖拽上传区 ====== */
+.photo-drop-overlay { position: absolute; inset: 0; background: rgba(22,119,255,0.12); border: 3px dashed var(--primary); border-radius: 0; display: flex; align-items: center; justify-content: center; z-index: 10; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
+.photo-drop-overlay.show { opacity: 1; }
+
+/* ====== 操作日志 ====== */
+.log-item { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-light); }
+.log-item:last-child { border-bottom: none; }
+.log-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); flex-shrink: 0; margin-top: 5px; }
+.log-content { flex: 1; }
+.log-title { font-size: 13px; color: var(--text-primary); }
+.log-time { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper">
+
+  <!-- 面包屑 + 页头 -->
+  <div class="page-header" style="padding-bottom:16px;">
+    <div>
+      <div class="breadcrumb">
+        <a onclick="goBack()">无人机管理</a>
+        <span class="breadcrumb-sep">›</span>
+        <span id="breadcrumbId">UAV-001</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;margin-top:8px;">
+        <div class="page-title" id="headerTitle">UAV-001</div>
+        <span id="headerStatus" class="status-badge-lg tag-success">● 配送中</span>
+      </div>
+      <div class="page-desc" id="headerModel">XD-500Pro · SN2024001</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default" onclick="goBack()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+        返回
+      </button>
+      <button class="btn btn-default" id="editToggleBtn" onclick="toggleEdit()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        编辑信息
+      </button>
+      <button class="btn btn-default">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        导出档案
+      </button>
+      <button class="btn btn-primary">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        发起维保
+      </button>
+    </div>
+  </div>
+
+  <div class="detail-layout">
+    <!-- 左侧：图片 + 快速信息 -->
+    <div class="detail-left">
+
+      <!-- 图片上传卡片 -->
+      <div class="photo-card">
+        <div class="photo-main" id="photoMain" onclick="handleMainPhotoClick()" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+          <!-- 主图显示区 -->
+          <div id="photoPlaceholder" class="photo-placeholder">
+            <div class="photo-placeholder-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#1677FF" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-secondary);">点击上传无人机图片</div>
+            <div style="font-size:12px;color:var(--text-disabled);">支持 JPG、PNG，拖拽至此上传</div>
+          </div>
+          <img id="mainPhotoImg" style="display:none;" alt="无人机图片"/>
+          <!-- 悬浮遮罩（有图片时显示更换提示） -->
+          <div class="photo-hover-mask" id="photoHoverMask" style="display:none;">
+            <div class="photo-hover-text">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              更换图片
+            </div>
+          </div>
+          <!-- 拖拽遮罩 -->
+          <div class="photo-drop-overlay" id="photoDropOverlay">
+            <div style="color:var(--primary);font-size:15px;font-weight:600;">松开鼠标上传图片</div>
+          </div>
+        </div>
+
+        <!-- 缩略图列表 -->
+        <div class="photo-thumbs" id="photoThumbs">
+          <!-- 动态生成缩略图 -->
+          <div class="photo-thumb photo-thumb-add" onclick="triggerUpload()" title="添加图片">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </div>
+        </div>
+
+        <div class="photo-actions">
+          <button class="btn btn-sm btn-default" style="flex:1;" onclick="triggerUpload()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            上传图片
+          </button>
+          <button class="btn btn-sm btn-default" id="clearPhotosBtn" style="display:none;" onclick="clearAllPhotos()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+            清空图片
+          </button>
+        </div>
+        <input type="file" id="photoInput" class="photo-upload-input" accept="image/*" multiple onchange="handlePhotoUpload(this)"/>
+      </div>
+
+      <!-- 实时状态卡片 -->
+      <div class="info-section">
+        <div class="info-section-header">
+          <div class="info-section-title">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            实时状态
+          </div>
+        </div>
+        <div style="padding:14px 18px;">
+          <div style="margin-bottom:14px;">
+            <div class="info-label">当前电量</div>
+            <div class="battery-row" style="margin-top:6px;">
+              <div class="battery-bar-wrap">
+                <div class="battery-bar" id="batteryBar" style="width:72%;background:var(--success);"></div>
+              </div>
+              <span style="font-size:14px;font-weight:700;" id="batteryText">72%</span>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div style="background:var(--bg-base);border-radius:var(--radius-sm);padding:10px;">
+              <div class="info-label">当前任务</div>
+              <div style="font-size:13px;font-weight:600;color:var(--primary);" id="currentTask">#T-1286</div>
+            </div>
+            <div style="background:var(--bg-base);border-radius:var(--radius-sm);padding:10px;">
+              <div class="info-label">当前基站</div>
+              <div style="font-size:13px;font-weight:600;" id="currentStation">园区东站</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 右侧：详细信息标签页 -->
+    <div class="detail-right">
+
+      <!-- 飞行统计 -->
+      <div class="info-section">
+        <div class="flight-stats">
+          <div class="flight-stat">
+            <div class="flight-stat-val">1,248</div>
+            <div class="flight-stat-label">总飞行时长 (h)</div>
+          </div>
+          <div class="flight-stat">
+            <div class="flight-stat-val">3,621</div>
+            <div class="flight-stat-label">总里程 (km)</div>
+          </div>
+          <div class="flight-stat">
+            <div class="flight-stat-val">892</div>
+            <div class="flight-stat-label">任务完成数</div>
+          </div>
+          <div class="flight-stat">
+            <div class="flight-stat-val">99.4%</div>
+            <div class="flight-stat-label">任务完成率</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 标签页 -->
+      <div class="info-section">
+        <div class="tab-bar">
+          <div class="tab-item active" onclick="switchTab('base')">基本信息</div>
+          <div class="tab-item" onclick="switchTab('spec')">技术参数</div>
+          <div class="tab-item" onclick="switchTab('flight')">飞行记录</div>
+          <div class="tab-item" onclick="switchTab('maintain')">维保记录</div>
+          <div class="tab-item" onclick="switchTab('log')">操作日志</div>
+        </div>
+
+        <!-- 基本信息 -->
+        <div class="tab-panel active" id="tab-base">
+          <div class="info-grid">
+            <div class="info-item">
+              <div class="info-label">无人机编号</div>
+              <div class="info-val" id="field-id">UAV-001</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">SN序列号</div>
+              <div class="info-val editable" id="field-sn" onclick="startEdit('sn','text')">SN2024001</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">无人机型号</div>
+              <div class="info-val editable" id="field-model" onclick="startEdit('model','select',['XD-500Pro','XD-300','SkyCarrier V2'])">XD-500Pro</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">当前状态</div>
+              <div class="info-val editable" id="field-status" onclick="startEdit('status','select',['配送中','待机中','维保中','充电中','故障'])">配送中</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">当前基站</div>
+              <div class="info-val editable" id="field-station" onclick="startEdit('station','select',['园区东站','园区西站','独墅湖站','金鸡湖站','星湖街站'])">园区东站</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">创建日期</div>
+              <div class="info-val editable" id="field-purchaseDate" onclick="startEdit('purchaseDate','date')">2024-01-15</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">投入运营日期</div>
+              <div class="info-val editable" id="field-operateDate" onclick="startEdit('operateDate','date')">2024-02-01</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">上次维保日期</div>
+              <div class="info-val" id="field-lastMaintain">2026-02-15</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">下次维保预计</div>
+              <div class="info-val" id="field-nextMaintain" style="color:var(--warning);">2026-05-15</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">保修到期</div>
+              <div class="info-val editable" id="field-warrantyDate" onclick="startEdit('warrantyDate','date')">2027-01-15</div>
+            </div>
+            <div class="info-item full">
+              <div class="info-label">备注说明</div>
+              <div class="info-val editable" id="field-note" onclick="startEdit('note','textarea')" style="min-height:32px;white-space:pre-wrap;">主力配送机，用于独墅湖区域快递配送任务，性能稳定。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 技术参数 -->
+        <div class="tab-panel" id="tab-spec">
+          <div class="info-grid">
+            <div class="info-item">
+              <div class="info-label">最大载重</div>
+              <div class="info-val editable" id="field-maxWeight" onclick="startEdit('maxWeight','text')">5 kg</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">最大飞行距离</div>
+              <div class="info-val editable" id="field-maxDist" onclick="startEdit('maxDist','text')">30 km</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">最大续航时间</div>
+              <div class="info-val editable" id="field-maxFly" onclick="startEdit('maxFly','text')">45 min</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">最大飞行高度</div>
+              <div class="info-val editable" id="field-maxAlt" onclick="startEdit('maxAlt','text')">120 m</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">最大飞行速度</div>
+              <div class="info-val editable" id="field-maxSpeed" onclick="startEdit('maxSpeed','text')">15 m/s</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">电池容量</div>
+              <div class="info-val editable" id="field-battery" onclick="startEdit('battery','text')">12000 mAh</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">整机重量</div>
+              <div class="info-val editable" id="field-droneWeight" onclick="startEdit('droneWeight','text')">3.2 kg</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">防护等级</div>
+              <div class="info-val editable" id="field-ipGrade" onclick="startEdit('ipGrade','text')">IP43</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">GPS精度</div>
+              <div class="info-val editable" id="field-gpsPrecision" onclick="startEdit('gpsPrecision','text')">±1.5 m</div>
+            </div>
+            <div class="info-item">
+              <div class="info-label">图传距离</div>
+              <div class="info-val editable" id="field-videoRange" onclick="startEdit('videoRange','text')">5 km</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 飞行记录 -->
+        <div class="tab-panel" id="tab-flight">
+          <div class="record-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>任务编号</th>
+                  <th>飞行日期</th>
+                  <th>起点</th>
+                  <th>终点</th>
+                  <th>飞行时长</th>
+                  <th>飞行距离</th>
+                  <th>载重</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>#T-1286</strong></td>
+                  <td>2026-03-17</td>
+                  <td>园区东站</td>
+                  <td>独墅湖A区</td>
+                  <td>18 min</td>
+                  <td>4.2 km</td>
+                  <td>1.8 kg</td>
+                  <td><span class="tag tag-success">执行中</span></td>
+                </tr>
+                <tr>
+                  <td><strong>#T-1275</strong></td>
+                  <td>2026-03-16</td>
+                  <td>园区东站</td>
+                  <td>星湖街B区</td>
+                  <td>24 min</td>
+                  <td>6.8 km</td>
+                  <td>2.4 kg</td>
+                  <td><span class="tag tag-info">已完成</span></td>
+                </tr>
+                <tr>
+                  <td><strong>#T-1263</strong></td>
+                  <td>2026-03-16</td>
+                  <td>园区东站</td>
+                  <td>金鸡湖C区</td>
+                  <td>31 min</td>
+                  <td>9.1 km</td>
+                  <td>3.2 kg</td>
+                  <td><span class="tag tag-info">已完成</span></td>
+                </tr>
+                <tr>
+                  <td><strong>#T-1250</strong></td>
+                  <td>2026-03-15</td>
+                  <td>独墅湖站</td>
+                  <td>园区西站</td>
+                  <td>22 min</td>
+                  <td>5.5 km</td>
+                  <td>2.1 kg</td>
+                  <td><span class="tag tag-info">已完成</span></td>
+                </tr>
+                <tr>
+                  <td><strong>#T-1238</strong></td>
+                  <td>2026-03-15</td>
+                  <td>园区东站</td>
+                  <td>独墅湖B区</td>
+                  <td>19 min</td>
+                  <td>4.8 km</td>
+                  <td>1.5 kg</td>
+                  <td><span class="tag tag-warning">中途返航</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="pagination" style="margin-top:16px;">
+              <span class="pagination-info">共 892 条记录，第 1/179 页</span>
+              <div class="pagination-btns">
+                <button class="page-btn">‹</button>
+                <button class="page-btn active">1</button>
+                <button class="page-btn">2</button>
+                <button class="page-btn">3</button>
+                <button class="page-btn">›</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 维保记录 -->
+        <div class="tab-panel" id="tab-maintain">
+          <div class="record-table-wrap">
+            <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+              <button class="btn btn-sm btn-primary">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                新增维保记录
+              </button>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>维保单号</th>
+                  <th>维保日期</th>
+                  <th>维保类型</th>
+                  <th>维保内容</th>
+                  <th>维保人员</th>
+                  <th>下次维保</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>#M-2026-021</strong></td>
+                  <td>2026-02-15</td>
+                  <td><span class="tag tag-info">定期检修</span></td>
+                  <td>桨叶检查、电机润滑、系统升级</td>
+                  <td>张工</td>
+                  <td>2026-05-15</td>
+                  <td><span class="tag tag-success">已完成</span></td>
+                </tr>
+                <tr>
+                  <td><strong>#M-2025-148</strong></td>
+                  <td>2025-11-10</td>
+                  <td><span class="tag tag-warning">故障维修</span></td>
+                  <td>GPS模块更换、信号校准</td>
+                  <td>李工</td>
+                  <td>2026-02-10</td>
+                  <td><span class="tag tag-success">已完成</span></td>
+                </tr>
+                <tr>
+                  <td><strong>#M-2025-092</strong></td>
+                  <td>2025-08-20</td>
+                  <td><span class="tag tag-info">定期检修</span></td>
+                  <td>全面检查、电池容量测试、软件更新</td>
+                  <td>张工</td>
+                  <td>2025-11-20</td>
+                  <td><span class="tag tag-success">已完成</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 操作日志 -->
+        <div class="tab-panel" id="tab-log">
+          <div style="padding:16px 18px;">
+            <div class="log-item">
+              <div class="log-dot" style="background:var(--primary);"></div>
+              <div class="log-content">
+                <div class="log-title">系统分配任务 <strong>#T-1286</strong></div>
+                <div class="log-time">2026-03-17 09:42:15 · 系统自动</div>
+              </div>
+            </div>
+            <div class="log-item">
+              <div class="log-dot" style="background:var(--success);"></div>
+              <div class="log-content">
+                <div class="log-title">任务 <strong>#T-1275</strong> 完成，降落园区东站</div>
+                <div class="log-time">2026-03-16 17:21:03 · 系统自动</div>
+              </div>
+            </div>
+            <div class="log-item">
+              <div class="log-dot" style="background:var(--text-secondary);"></div>
+              <div class="log-content">
+                <div class="log-title">修改基本信息：所属基站由"独墅湖站"改为"园区东站"</div>
+                <div class="log-time">2026-03-10 14:05:37 · 管理员</div>
+              </div>
+            </div>
+            <div class="log-item">
+              <div class="log-dot" style="background:var(--warning);"></div>
+              <div class="log-content">
+                <div class="log-title">完成定期维保 <strong>#M-2026-021</strong></div>
+                <div class="log-time">2026-02-15 11:30:00 · 张工</div>
+              </div>
+            </div>
+            <div class="log-item">
+              <div class="log-dot" style="background:var(--primary);"></div>
+              <div class="log-content">
+                <div class="log-title">设备完成入库登记，系统生成编号 UAV-001</div>
+                <div class="log-time">2024-01-15 09:00:00 · 系统自动</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 浮动保存栏 -->
+<div class="save-bar" id="saveBar">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--warning)" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+  <span class="save-bar-tip">有未保存的修改</span>
+  <button class="btn btn-sm btn-default" onclick="cancelEdit()">放弃修改</button>
+  <button class="btn btn-sm btn-primary" onclick="saveEdit()">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+    保存
+  </button>
+</div>
+
+<script>
+// ====== 图片管理 ======
+var photos = [];        // { url: dataURL, name: string }
+var activePhotoIdx = -1;
+var isDirty = false;    // 是否有未保存修改
+
+function triggerUpload() {
+  document.getElementById('photoInput').click();
+}
+
+function handlePhotoUpload(input) {
+  var files = Array.from(input.files);
+  if (!files.length) return;
+  files.forEach(function(file) {
+    if (!file.type.startsWith('image/')) return;
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      photos.push({ url: e.target.result, name: file.name });
+      renderPhotos();
+      setActivePhoto(photos.length - 1);
+      markDirty();
+    };
+    reader.readAsDataURL(file);
+  });
+  input.value = '';
+}
+
+function renderPhotos() {
+  var thumbsWrap = document.getElementById('photoThumbs');
+  var thumbHtml = '';
+  photos.forEach(function(p, i) {
+    thumbHtml += '<div class="photo-thumb-wrap">'
+      + '<div class="photo-thumb' + (i === activePhotoIdx ? ' active' : '') + '" onclick="setActivePhoto(' + i + ')">'
+      + '<img src="' + p.url + '" alt="图片' + (i+1) + '"/>'
+      + '</div>'
+      + '<div class="thumb-del" onclick="deletePhoto(' + i + ')">×</div>'
+      + '</div>';
+  });
+  // 添加按钮
+  thumbHtml += '<div class="photo-thumb photo-thumb-add" onclick="triggerUpload()" title="添加图片">'
+    + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'
+    + '</div>';
+  thumbsWrap.innerHTML = thumbHtml;
+
+  // 清空按钮显示
+  document.getElementById('clearPhotosBtn').style.display = photos.length > 0 ? 'inline-flex' : 'none';
+}
+
+function setActivePhoto(idx) {
+  activePhotoIdx = idx;
+  var mainImg = document.getElementById('mainPhotoImg');
+  var placeholder = document.getElementById('photoPlaceholder');
+  var hoverMask = document.getElementById('photoHoverMask');
+
+  if (idx >= 0 && idx < photos.length) {
+    mainImg.src = photos[idx].url;
+    mainImg.style.display = 'block';
+    placeholder.style.display = 'none';
+    hoverMask.style.display = 'flex';
+  } else {
+    mainImg.style.display = 'none';
+    placeholder.style.display = 'flex';
+    hoverMask.style.display = 'none';
+  }
+  renderPhotos();
+}
+
+function handleMainPhotoClick() {
+  // 点击主图区域——如果有图片就触发更换，没有就上传
+  triggerUpload();
+}
+
+function deletePhoto(idx) {
+  photos.splice(idx, 1);
+  if (activePhotoIdx >= photos.length) {
+    activePhotoIdx = photos.length - 1;
+  }
+  setActivePhoto(activePhotoIdx);
+  markDirty();
+}
+
+function clearAllPhotos() {
+  if (!confirm('确认清空所有图片？')) return;
+  photos = [];
+  activePhotoIdx = -1;
+  setActivePhoto(-1);
+  markDirty();
+}
+
+// 拖拽上传
+function onDragOver(e) {
+  e.preventDefault();
+  document.getElementById('photoDropOverlay').classList.add('show');
+}
+function onDragLeave(e) {
+  document.getElementById('photoDropOverlay').classList.remove('show');
+}
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('photoDropOverlay').classList.remove('show');
+  var files = Array.from(e.dataTransfer.files).filter(function(f){ return f.type.startsWith('image/'); });
+  files.forEach(function(file) {
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+      photos.push({ url: ev.target.result, name: file.name });
+      renderPhotos();
+      setActivePhoto(photos.length - 1);
+      markDirty();
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// ====== 标签页切换 ======
+function switchTab(name) {
+  document.querySelectorAll('.tab-item').forEach(function(t, i) {
+    t.classList.toggle('active', t.getAttribute('onclick') === 'switchTab(\'' + name + '\')');
+  });
+  document.querySelectorAll('.tab-panel').forEach(function(p) {
+    p.classList.toggle('active', p.id === 'tab-' + name);
+  });
+}
+
+// ====== 编辑功能 ======
+var editMode = false;
+var pendingChanges = {};
+var editingField = null;
+
+function toggleEdit() {
+  editMode = !editMode;
+  var btn = document.getElementById('editToggleBtn');
+  if (editMode) {
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> 退出编辑';
+    btn.className = 'btn btn-default';
+    // 提示可点击字段
+    document.querySelectorAll('.info-val.editable').forEach(function(el) {
+      el.style.background = 'rgba(22,119,255,0.04)';
+      el.style.borderRadius = '4px';
+      el.style.padding = '3px 6px';
+      el.title = '点击编辑';
+    });
+  } else {
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> 编辑信息';
+    btn.className = 'btn btn-default';
+    document.querySelectorAll('.info-val.editable').forEach(function(el) {
+      el.style.background = '';
+      el.style.borderRadius = '';
+      el.style.padding = '';
+      el.title = '';
+    });
+  }
+}
+
+function startEdit(fieldId, type, options) {
+  if (editingField === fieldId) return;
+  var el = document.getElementById('field-' + fieldId);
+  if (!el) return;
+  var currentVal = el.dataset.value || el.textContent.trim();
+  editingField = fieldId;
+
+  var input;
+  if (type === 'select' && options) {
+    input = document.createElement('select');
+    input.className = 'edit-select';
+    options.forEach(function(opt) {
+      var o = document.createElement('option');
+      o.value = opt;
+      o.textContent = opt;
+      if (opt === currentVal) o.selected = true;
+      input.appendChild(o);
+    });
+  } else if (type === 'textarea') {
+    input = document.createElement('textarea');
+    input.className = 'edit-input';
+    input.value = currentVal;
+    input.rows = 3;
+    input.style.resize = 'vertical';
+  } else {
+    input = document.createElement('input');
+    input.className = 'edit-input';
+    input.type = type || 'text';
+    input.value = currentVal;
+  }
+
+  input.addEventListener('blur', function() {
+    var newVal = input.value.trim();
+    el.textContent = newVal || currentVal;
+    el.dataset.value = newVal;
+    pendingChanges[fieldId] = newVal;
+    editingField = null;
+    markDirty();
+  });
+  input.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && type !== 'textarea') input.blur();
+    if (e.key === 'Escape') {
+      el.textContent = currentVal;
+      editingField = null;
+      el.innerHTML = currentVal;
+    }
+  });
+
+  el.innerHTML = '';
+  el.appendChild(input);
+  input.focus();
+  if (input.select) input.select();
+}
+
+function markDirty() {
+  isDirty = true;
+  document.getElementById('saveBar').classList.add('show');
+}
+
+function cancelEdit() {
+  isDirty = false;
+  pendingChanges = {};
+  editingField = null;
+  document.getElementById('saveBar').classList.remove('show');
+  // 简单刷新还原（实际项目中应从数据源重新渲染）
+  location.reload();
+}
+
+function saveEdit() {
+  // 如果当前有焦点中的输入框，先触发 blur 提交
+  if (document.activeElement && document.activeElement.tagName !== 'BODY') {
+    document.activeElement.blur();
+  }
+  isDirty = false;
+  pendingChanges = {};
+  document.getElementById('saveBar').classList.remove('show');
+
+  // 显示保存成功提示
+  var tip = document.createElement('div');
+  tip.style.cssText = 'position:fixed;top:24px;left:50%;transform:translateX(-50%);background:#52C41A;color:white;padding:10px 20px;border-radius:20px;font-size:13px;font-weight:600;z-index:9999;box-shadow:0 4px 12px rgba(82,196,26,0.3);';
+  tip.textContent = '✓ 保存成功';
+  document.body.appendChild(tip);
+  setTimeout(function() { tip.remove(); }, 2000);
+}
+
+// ====== 返回列表 ======
+function goBack() {
+  // 通知父框架切换到无人机管理页
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ action: 'navigate', page: 'drone-list' }, '*');
+  } else {
+    history.back();
+  }
+}
+
+// ====== 初始化 ======
+renderPhotos();
+</script>
+</body>
+</html>

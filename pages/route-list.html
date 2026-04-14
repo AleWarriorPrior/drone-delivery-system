@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>无人机路线规划</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<style>
+.route-list-layout{display:flex;flex-direction:column;gap:16px;height:calc(100vh - 180px);min-height:500px;}
+.route-list-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;background:white;border:1px solid var(--border);border-radius:var(--radius-md);}
+.route-list-filters{display:flex;gap:8px;flex:1;align-items:center;}
+.route-search-input{width:240px;}
+.route-status-filter{width:120px;}
+.route-list-actions{display:flex;gap:8px;}
+.route-list-content{flex:1;overflow-y:auto;background:white;border:1px solid var(--border);border-radius:var(--radius-md);}
+.route-list-content::-webkit-scrollbar{width:4px;}
+.route-list-content::-webkit-scrollbar-thumb{background:var(--border);}
+
+/* 航线卡片列表 */
+.route-cards-container{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:16px;padding:16px;}
+.route-card{background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius-md);padding:16px;transition:all .2s;cursor:pointer;}
+.route-card:hover{border-color:var(--primary);box-shadow:0 2px 8px rgba(22,119,255,0.12);transform:translateY(-2px);}
+.route-card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;}
+.route-card-title{font-size:15px;font-weight:600;color:var(--text-primary);flex:1;}
+.route-card-status{font-size:11px;font-weight:600;padding:3px 8px;border-radius:10px;flex-shrink:0;}
+.route-card-status.published{background:rgba(82,196,26,0.1);color:var(--success);}
+.route-card-status.draft{background:rgba(150,150,150,0.1);color:var(--text-secondary);}
+.route-card-status.pending{background:rgba(250,173,20,0.1);color:#FAAD14;}
+.route-card-meta{display:flex;gap:12px;font-size:12px;color:var(--text-secondary);margin-bottom:12px;}
+.route-card-meta-item{display:flex;align-items:center;gap:4px;}
+.route-card-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px;background:var(--bg-white);border-radius:var(--radius-sm);margin-bottom:12px;}
+.route-stat-item{text-align:center;}
+.route-stat-value{font-size:16px;font-weight:700;color:var(--text-primary);}
+.route-stat-label{font-size:11px;color:var(--text-secondary);margin-top:2px;}
+.route-card-desc{font-size:12px;color:var(--text-secondary);line-height:1.5;margin-bottom:12px;padding-top:12px;border-top:1px solid var(--border-light);}
+.route-card-actions{display:flex;gap:8px;}
+.route-card-actions button{flex:1;}
+
+/* 空状态 */
+.route-empty{text-align:center;padding:80px 20px;color:var(--text-disabled);}
+.route-empty svg{width:64px;height:64px;margin-bottom:16px;opacity:0.3;}
+.route-empty-title{font-size:16px;font-weight:600;margin-bottom:8px;}
+.route-empty-desc{font-size:13px;margin-bottom:20px;}
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper" style="display:flex;flex-direction:column;gap:16px;">
+  <div class="page-header flex justify-between items-center" style="margin-bottom:0;">
+    <div>
+      <div class="page-title">无人机路线规划</div>
+      <div class="page-desc">管理和维护所有无人机配送航线</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default">导入KML</button>
+      <button class="btn btn-primary" onclick="createNewRoute()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建航线
+      </button>
+    </div>
+  </div>
+
+  <div class="route-list-layout">
+    <!-- 筛选和搜索栏 -->
+    <div class="route-list-header">
+      <div class="route-list-filters">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--text-secondary);"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="form-control route-search-input" type="text" placeholder="搜索航线名称、描述..." id="searchInput" oninput="filterRoutes()">
+        <select class="form-control route-status-filter" id="statusFilter" onchange="filterRoutes()">
+          <option value="">全部状态</option>
+          <option value="published">已发布</option>
+          <option value="draft">草稿</option>
+          <option value="pending">待审批</option>
+        </select>
+      </div>
+      <div class="route-list-actions">
+        <span style="font-size:13px;color:var(--text-secondary);">共 <strong id="routeCount">0</strong> 条航线</span>
+      </div>
+    </div>
+
+    <!-- 航线列表内容区 -->
+    <div class="route-list-content" id="routeListContent">
+      <div class="route-cards-container" id="routeCards">
+        <!-- 动态渲染航线卡片 -->
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  模拟数据 - 已保存的航线
+// ============================================================
+const savedRoutes = [
+  {
+    id: 1,
+    name: '苏州工业园区配送航线A',
+    desc: '主要服务于苏州工业园区的日常货物配送，覆盖核心办公区和生活区。',
+    status: 'published',
+    baseStation: '苏州01基站',
+    droneModel: 'XD-500Pro',
+    waypoints: 8,
+    distance: 12.5,
+    estimatedTime: 8.3,
+    batteryUsage: 65,
+    createdAt: '2026-03-15',
+    updatedAt: '2026-03-16'
+  },
+  {
+    id: 2,
+    name: '高新科技园巡检航线',
+    desc: '针对高新科技园区的巡检任务，定期检查设备和基础设施状态。',
+    status: 'published',
+    baseStation: '园区02基站',
+    droneModel: 'XD-300',
+    waypoints: 12,
+    distance: 18.7,
+    estimatedTime: 12.5,
+    batteryUsage: 78,
+    createdAt: '2026-03-14',
+    updatedAt: '2026-03-14'
+  },
+  {
+    id: 3,
+    name: '吴中区应急配送航线',
+    desc: '用于吴中区的紧急物资配送，响应速度要求高。',
+    status: 'pending',
+    baseStation: '吴中01基站',
+    droneModel: 'XD-500Pro',
+    waypoints: 6,
+    distance: 9.2,
+    estimatedTime: 6.1,
+    batteryUsage: 52,
+    createdAt: '2026-03-17',
+    updatedAt: '2026-03-17'
+  },
+  {
+    id: 4,
+    name: '相城区医疗物资配送航线',
+    desc: '相城区医院和诊所间的医疗物资快速配送路线（草稿）。',
+    status: 'draft',
+    baseStation: '相城01基站',
+    droneModel: 'XD-500Pro',
+    waypoints: 4,
+    distance: 6.8,
+    estimatedTime: 4.5,
+    batteryUsage: 42,
+    createdAt: '2026-03-17',
+    updatedAt: '2026-03-17'
+  },
+  {
+    id: 5,
+    name: '工业园区夜间巡检航线',
+    desc: '夜间时段的设备安全巡检，路线避开了主要居住区。',
+    status: 'published',
+    baseStation: '苏州01基站',
+    droneModel: 'XD-300',
+    waypoints: 10,
+    distance: 15.3,
+    estimatedTime: 10.2,
+    batteryUsage: 72,
+    createdAt: '2026-03-13',
+    updatedAt: '2026-03-15'
+  }
+];
+
+let filteredRoutes = [...savedRoutes];
+
+// ============================================================
+//  渲染航线卡片列表
+// ============================================================
+function renderRouteCards() {
+  const container = document.getElementById('routeCards');
+  const countEl = document.getElementById('routeCount');
+
+  countEl.textContent = filteredRoutes.length;
+
+  if (filteredRoutes.length === 0) {
+    container.innerHTML = `
+      <div class="route-empty" style="grid-column:1/-1;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0121 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+        </svg>
+        <div class="route-empty-title">暂无符合条件的航线</div>
+        <div class="route-empty-desc">您可以新建航线或调整筛选条件</div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = filteredRoutes.map(route => {
+    const statusMap = {
+      'published': { text: '已发布', class: 'published' },
+      'draft': { text: '草稿', class: 'draft' },
+      'pending': { text: '待审批', class: 'pending' }
+    };
+    const status = statusMap[route.status];
+
+    return `
+      <div class="route-card" onclick="viewRoute(${route.id})">
+        <div class="route-card-header">
+          <div class="route-card-title">${escapeHtml(route.name)}</div>
+          <div class="route-card-status ${status.class}">${status.text}</div>
+        </div>
+        <div class="route-card-meta">
+          <div class="route-card-meta-item">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4"/></svg>
+            ${route.baseStation}
+          </div>
+          <div class="route-card-meta-item">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg>
+            ${route.droneModel}
+          </div>
+          <div class="route-card-meta-item">
+            更新于 ${route.updatedAt}
+          </div>
+        </div>
+        <div class="route-card-stats">
+          <div class="route-stat-item">
+            <div class="route-stat-value">${route.waypoints}</div>
+            <div class="route-stat-label">节点数</div>
+          </div>
+          <div class="route-stat-item">
+            <div class="route-stat-value">${route.distance}</div>
+            <div class="route-stat-label">距离(km)</div>
+          </div>
+          <div class="route-stat-item">
+            <div class="route-stat-value">${route.estimatedTime}</div>
+            <div class="route-stat-label">耗时(min)</div>
+          </div>
+        </div>
+        ${route.desc ? `<div class="route-card-desc">${escapeHtml(route.desc)}</div>` : ''}
+        <div class="route-card-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-sm btn-default" onclick="editRoute(${route.id})">编辑</button>
+          <button class="btn btn-sm btn-default" onclick="copyRoute(${route.id})">复制</button>
+          <button class="btn btn-sm btn-default" style="color:var(--error);" onclick="deleteRoute(${route.id})">删除</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ============================================================
+//  筛选和搜索
+// ============================================================
+function filterRoutes() {
+  const searchValue = document.getElementById('searchInput').value.toLowerCase();
+  const statusValue = document.getElementById('statusFilter').value;
+
+  filteredRoutes = savedRoutes.filter(route => {
+    const matchSearch = !searchValue ||
+      route.name.toLowerCase().includes(searchValue) ||
+      (route.desc && route.desc.toLowerCase().includes(searchValue));
+    const matchStatus = !statusValue || route.status === statusValue;
+    return matchSearch && matchStatus;
+  });
+
+  renderRouteCards();
+}
+
+// ============================================================
+//  航线操作
+// ============================================================
+function createNewRoute() {
+  // 跳转到航线编辑页面（新建模式）
+  window.parent.postMessage({
+    action: 'navigate',
+    page: 'route-edit'
+  }, '*');
+}
+
+function viewRoute(id) {
+  // 查看航线详情（暂时用编辑页面替代）
+  window.parent.postMessage({
+    action: 'loadPage',
+    src: 'pages/route-edit.html?routeId=' + id
+  }, '*');
+}
+
+function editRoute(id) {
+  // 编辑现有航线
+  window.parent.postMessage({
+    action: 'loadPage',
+    src: 'pages/route-edit.html?routeId=' + id
+  }, '*');
+}
+
+function copyRoute(id) {
+  showToast('航线已复制');
+  // 实际项目中需要复制数据并跳转到编辑页面
+}
+
+function deleteRoute(id) {
+  if (confirm('确定删除这条航线吗？此操作不可恢复。')) {
+    const index = savedRoutes.findIndex(r => r.id === id);
+    if (index !== -1) {
+      savedRoutes.splice(index, 1);
+      filterRoutes();
+      showToast('✅ 航线已删除');
+    }
+  }
+}
+
+// ============================================================
+//  工具函数
+// ============================================================
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+function showToast(msg) {
+  let t = document.getElementById('__toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = '__toast';
+    Object.assign(t.style, {
+      position:'fixed', bottom:'30px', left:'50%', transform:'translateX(-50%)',
+      background:'rgba(0,0,0,0.75)', color:'#fff', padding:'9px 20px',
+      borderRadius:'20px', fontSize:'13px', zIndex:'9999', transition:'opacity 0.3s',
+      pointerEvents:'none', whiteSpace:'nowrap'
+    });
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.opacity = '1';
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+
+// ============================================================
+//  页面加载时初始化
+// ============================================================
+window.addEventListener('load', function() {
+  renderRouteCards();
+});
+</script>
+</body>
+</html>

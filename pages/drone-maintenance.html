@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>无人机维保管理</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper">
+
+  <!-- 页头 -->
+  <div class="page-header flex justify-between items-center">
+    <div>
+      <div class="page-title">无人机维保管理</div>
+      <div class="page-desc">维保计划制定、工单跟踪与历史记录管理</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default">导出报告</button>
+      <button class="btn btn-primary" onclick="openCreateDrawer()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新建维保工单
+      </button>
+    </div>
+  </div>
+
+  <!-- 统计 -->
+  <div class="stat-grid mb-5">
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">本月维保工单</span><div class="stat-card-icon" style="background:rgba(22,119,255,0.1);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1677FF" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div></div>
+      <div class="stat-card-value">28</div>
+      <div class="stat-card-trend trend-up">已完成 21 单</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">进行中</span><div class="stat-card-icon" style="background:rgba(250,173,20,0.1);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FAAD14" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div></div>
+      <div class="stat-card-value">7</div>
+      <div class="stat-card-trend">3架停飞中</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">平均维保时长</span><div class="stat-card-icon" style="background:rgba(82,196,26,0.1);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#52C41A" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div></div>
+      <div class="stat-card-value">4.2h</div>
+      <div class="stat-card-trend trend-up">↓ 0.5h 较上月</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">即将到期</span><div class="stat-card-icon" style="background:rgba(255,77,79,0.1);"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FF4D4F" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div></div>
+      <div class="stat-card-value" style="color:var(--error);">5</div>
+      <div class="stat-card-trend trend-down">7天内到期</div>
+    </div>
+  </div>
+
+  <!-- 标签页 -->
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab(this,'all')">全部工单</div>
+    <div class="tab" onclick="switchTab(this,'pending')">待处理 <span class="tag tag-warning" style="padding:1px 6px;margin-left:4px;">3</span></div>
+    <div class="tab" onclick="switchTab(this,'doing')">进行中 <span class="tag tag-info" style="padding:1px 6px;margin-left:4px;">4</span></div>
+    <div class="tab" onclick="switchTab(this,'done')">已完成</div>
+    <div class="tab" onclick="switchTab(this,'plan')">维保计划</div>
+  </div>
+
+  <!-- 搜索栏 -->
+  <div class="search-bar mb-4">
+    <div class="search-input-wrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input class="search-input" type="text" placeholder="搜索工单号、无人机编号…" />
+    </div>
+    <div class="filter-group">
+      <select class="form-control" style="width:auto;padding:6px 10px;">
+        <option>全部维保类型</option>
+        <option>定期保养</option>
+        <option>故障维修</option>
+        <option>零部件更换</option>
+        <option>固件升级</option>
+      </select>
+      <input class="form-control" type="date" style="width:auto;padding:6px 10px;" value="2026-03-17" />
+    </div>
+  </div>
+
+  <!-- 工单列表 -->
+  <div class="card">
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>工单编号</th>
+            <th>无人机</th>
+            <th>维保类型</th>
+            <th>维保内容</th>
+            <th>优先级</th>
+            <th>负责人</th>
+            <th>计划开始</th>
+            <th>计划完成</th>
+            <th>状态</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>MO-2026-028</strong></td>
+            <td>UAV-003<br/><span class="text-sm text-muted">XD-300</span></td>
+            <td>零部件更换</td>
+            <td>桨叶磨损更换 + 电机检测</td>
+            <td><span class="tag tag-error">紧急</span></td>
+            <td>张伟</td>
+            <td>2026-03-17</td>
+            <td>2026-03-19</td>
+            <td><span class="tag tag-info">进行中</span></td>
+            <td>
+              <div class="flex gap-2">
+                <button class="btn btn-sm btn-primary" onclick="showModal('detailModal')">详情</button>
+                <button class="btn btn-sm btn-default">更新</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>MO-2026-027</strong></td>
+            <td>UAV-015<br/><span class="text-sm text-muted">XD-500Pro</span></td>
+            <td>定期保养</td>
+            <td>500小时定期检修</td>
+            <td><span class="tag tag-warning">普通</span></td>
+            <td>李磊</td>
+            <td>2026-03-16</td>
+            <td>2026-03-17</td>
+            <td><span class="tag tag-success">已完成</span></td>
+            <td>
+              <div class="flex gap-2">
+                <button class="btn btn-sm btn-primary" onclick="showModal('detailModal')">详情</button>
+                <button class="btn btn-sm btn-default">报告</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>MO-2026-026</strong></td>
+            <td>UAV-019<br/><span class="text-sm text-muted">SkyCarrier V2</span></td>
+            <td>故障维修</td>
+            <td>GPS 模块故障，导航精度下降</td>
+            <td><span class="tag tag-error">紧急</span></td>
+            <td>王芳</td>
+            <td>2026-03-17</td>
+            <td>2026-03-18</td>
+            <td><span class="tag tag-warning">待处理</span></td>
+            <td>
+              <div class="flex gap-2">
+                <button class="btn btn-sm btn-primary">详情</button>
+                <button class="btn btn-sm btn-default">接单</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><strong>MO-2026-025</strong></td>
+            <td>UAV-022<br/><span class="text-sm text-muted">XD-500Pro</span></td>
+            <td>固件升级</td>
+            <td>飞控固件升级至 v3.2.1</td>
+            <td><span class="tag tag-default">低</span></td>
+            <td>赵刚</td>
+            <td>2026-03-15</td>
+            <td>2026-03-15</td>
+            <td><span class="tag tag-success">已完成</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary">详情</button><button class="btn btn-sm btn-default">报告</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>MO-2026-024</strong></td>
+            <td>UAV-007<br/><span class="text-sm text-muted">XD-300</span></td>
+            <td>定期保养</td>
+            <td>1000小时大修</td>
+            <td><span class="tag tag-error">高</span></td>
+            <td>张伟</td>
+            <td>2026-03-18</td>
+            <td>2026-03-20</td>
+            <td><span class="tag tag-warning">待处理</span></td>
+            <td><div class="flex gap-2"><button class="btn btn-sm btn-primary">详情</button><button class="btn btn-sm btn-default">接单</button></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card-body" style="padding-top:0;">
+      <div class="pagination">
+        <span class="pagination-info">共 28 条，第 1/6 页</span>
+        <div class="pagination-btns">
+          <button class="page-btn">‹</button>
+          <button class="page-btn active">1</button>
+          <button class="page-btn">2</button>
+          <button class="page-btn">3</button>
+          <button class="page-btn">›</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div><!-- /page-wrapper -->
+
+<!-- ================================================================
+     新建维保工单 — 右侧抽屉
+================================================================ -->
+<div class="drawer-overlay" id="createDrawer" onclick="onDrawerBgClick(event)">
+  <div class="drawer">
+
+    <!-- 抽屉头部 -->
+    <div class="drawer-header">
+      <div class="drawer-title">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+        新建维保工单
+        <span class="drawer-title-badge" id="d-auto-id">编号自动生成</span>
+      </div>
+      <button class="drawer-close" onclick="closeCreateDrawer()">×</button>
+    </div>
+
+    <!-- 抽屉主体 -->
+    <div class="drawer-body" id="drawerBody">
+
+      <!-- ① 设备选择 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          选择设备
+        </div>
+
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">无人机 <span class="required">*</span></label>
+          <select class="form-control" id="d-drone" onchange="onDroneChange(this)">
+            <option value="">— 选择无人机 —</option>
+            <option value="UAV-001" data-model="XD-500Pro" data-loc="园区东站" data-hours="326" data-status="正常" data-last="2026-01-15">UAV-001 — XD-500Pro（园区东站）</option>
+            <option value="UAV-002" data-model="XD-500Pro" data-loc="园区西站" data-hours="489" data-status="正常" data-last="2026-02-20">UAV-002 — XD-500Pro（园区西站）</option>
+            <option value="UAV-003" data-model="XD-300" data-loc="独墅湖站" data-hours="610" data-status="停飞" data-last="2026-03-10">UAV-003 — XD-300（独墅湖站）</option>
+            <option value="UAV-004" data-model="SkyCarrier V2" data-loc="金鸡湖站" data-hours="152" data-status="正常" data-last="2025-12-05">UAV-004 — SkyCarrier V2（金鸡湖站）</option>
+            <option value="UAV-007" data-model="XD-300" data-loc="园区东站" data-hours="997" data-status="待维保" data-last="2025-11-30">UAV-007 — XD-300（园区东站）</option>
+            <option value="UAV-019" data-model="SkyCarrier V2" data-loc="星湖街站" data-hours="438" data-status="停飞" data-last="2026-03-01">UAV-019 — SkyCarrier V2（星湖街站）</option>
+            <option value="UAV-022" data-model="XD-500Pro" data-loc="独墅湖站" data-hours="271" data-status="正常" data-last="2026-02-14">UAV-022 — XD-500Pro（独墅湖站）</option>
+          </select>
+          <!-- 选中设备后内联显示关键信息 -->
+          <div class="drone-info-card" id="d-drone-card">
+            <div class="drone-info-item"><div class="drone-info-label">机型</div><div class="drone-info-val" id="d-di-model">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">当前状态</div><div class="drone-info-val" id="d-di-status">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">飞行时长</div><div class="drone-info-val" id="d-di-hours">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">所在站点</div><div class="drone-info-val" id="d-di-loc">—</div></div>
+            <div class="drone-info-item"><div class="drone-info-label">上次维保</div><div class="drone-info-val" id="d-di-last">—</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ② 维保类型（图标卡片快选） -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          维保类型 <span class="required">*</span>
+        </div>
+        <div class="type-grid" id="d-type-grid">
+          <div class="type-card" data-type="定期保养" onclick="selectType(this)">
+            <div class="type-card-icon">🔧</div>
+            <div class="type-card-label">定期保养</div>
+          </div>
+          <div class="type-card" data-type="故障维修" onclick="selectType(this)">
+            <div class="type-card-icon">🔴</div>
+            <div class="type-card-label">故障维修</div>
+          </div>
+          <div class="type-card" data-type="零部件更换" onclick="selectType(this)">
+            <div class="type-card-icon">🔩</div>
+            <div class="type-card-label">零部件更换</div>
+          </div>
+          <div class="type-card" data-type="固件升级" onclick="selectType(this)">
+            <div class="type-card-icon">💾</div>
+            <div class="type-card-label">固件升级</div>
+          </div>
+          <div class="type-card" data-type="外观修复" onclick="selectType(this)">
+            <div class="type-card-icon">🛠</div>
+            <div class="type-card-label">外观修复</div>
+          </div>
+          <div class="type-card" data-type="全面大修" onclick="selectType(this)">
+            <div class="type-card-icon">🏭</div>
+            <div class="type-card-label">全面大修</div>
+          </div>
+        </div>
+        <div class="field-error" id="err-type">请选择维保类型</div>
+      </div>
+
+      <!-- ③ 核心信息（压缩为两列） -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          基本信息
+        </div>
+
+        <!-- 优先级 -->
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">优先级 <span class="required">*</span></label>
+          <div class="prio-group" id="d-prio">
+            <div class="prio-btn" data-val="低"  onclick="selectPrio(this)">低</div>
+            <div class="prio-btn active-normal" data-val="普通" onclick="selectPrio(this)">普通</div>
+            <div class="prio-btn" data-val="高"  onclick="selectPrio(this)">高</div>
+            <div class="prio-btn" data-val="紧急" onclick="selectPrio(this)" style="color:var(--error);">🔴 紧急</div>
+          </div>
+        </div>
+
+        <!-- 负责人 + 协助人 -->
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">负责人 <span class="required">*</span></label>
+            <select class="form-control" id="d-assignee">
+              <option value="">请选择</option>
+              <option>张伟</option>
+              <option>李磊</option>
+              <option>王芳</option>
+              <option>赵刚</option>
+              <option>陈明</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">协助人员 <span style="font-weight:400;color:var(--text-secondary);">（选填）</span></label>
+            <select class="form-control" id="d-assistant">
+              <option value="">无</option>
+              <option>张伟</option>
+              <option>李磊</option>
+              <option>王芳</option>
+              <option>赵刚</option>
+              <option>陈明</option>
+            </select>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ④ 执行计划 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          执行计划 <span class="required">*</span>
+        </div>
+
+        <!-- 4 种模式 Tab -->
+        <div class="schedule-tabs" id="d-sched-tabs">
+          <div class="sched-tab active" data-mode="once" onclick="selectSchedMode(this)">
+            <span class="sched-icon">📅</span>单次执行
+          </div>
+          <div class="sched-tab" data-mode="interval" onclick="selectSchedMode(this)">
+            <span class="sched-icon">🔁</span>每隔 N 天
+          </div>
+          <div class="sched-tab" data-mode="monthly" onclick="selectSchedMode(this)">
+            <span class="sched-icon">📆</span>每月指定日
+          </div>
+          <div class="sched-tab" data-mode="flight" onclick="selectSchedMode(this)">
+            <span class="sched-icon">✈️</span>每飞 N 小时
+          </div>
+        </div>
+
+        <!-- 单次：仅显示开始/完成时间（已有，下方额外隐藏其他参数） -->
+        <div class="sched-params visible" id="sched-once">
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">计划开始 <span class="required">*</span></label>
+              <input class="form-control" type="datetime-local" id="d-start"/>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">计划完成 <span class="required">*</span></label>
+              <input class="form-control" type="datetime-local" id="d-end"/>
+            </div>
+          </div>
+        </div>
+
+        <!-- 每隔 N 天 -->
+        <div class="sched-params" id="sched-interval">
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">首次执行时间 <span class="required">*</span></label>
+              <input class="form-control" type="date" id="d-interval-first"/>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">间隔天数 <span class="required">*</span></label>
+              <div class="input-with-unit">
+                <input type="number" id="d-interval-days" min="1" max="365" value="30"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">天 / 次</span>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">预计每次耗时</label>
+              <div class="input-with-unit">
+                <input type="number" id="d-interval-dur" min="1" max="72" value="4"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">小时</span>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">到期提前提醒</label>
+              <div class="input-with-unit">
+                <input type="number" id="d-interval-alert" min="0" max="30" value="3"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">天前</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 每月指定日 -->
+        <div class="sched-params" id="sched-monthly">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">选择每月执行日期 <span class="required">*</span>
+              <span style="font-weight:400;color:var(--text-secondary);margin-left:4px;">（可多选）</span>
+            </label>
+            <div class="monthday-grid" id="d-monthday-grid"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">执行时间</label>
+              <input class="form-control" type="time" id="d-monthly-time" value="09:00"
+                oninput="updateSchedPreview()"/>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">预计耗时</label>
+              <div class="input-with-unit">
+                <input type="number" id="d-monthly-dur" min="1" max="72" value="4"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">小时</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 每飞 N 小时 -->
+        <div class="sched-params" id="sched-flight">
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">触发飞行小时数 <span class="required">*</span></label>
+              <div class="input-with-unit">
+                <input type="number" id="d-flight-hours" min="1" max="5000" value="500"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">小时 / 次</span>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">提前提醒阈值</label>
+              <div class="input-with-unit">
+                <input type="number" id="d-flight-alert" min="0" max="500" value="20"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">小时前</span>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">首次执行时间</label>
+              <input class="form-control" type="date" id="d-flight-first"/>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">预计耗时</label>
+              <div class="input-with-unit">
+                <input type="number" id="d-flight-dur" min="1" max="72" value="4"
+                  oninput="updateSchedPreview()"/>
+                <span class="input-unit">小时</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 预览摘要 -->
+        <div class="sched-preview" id="d-sched-preview">
+          <span class="sched-preview-icon">💡</span>
+          <span id="d-sched-preview-text"></span>
+        </div>
+
+      </div><!-- /执行计划 -->
+
+      <!-- ⑤ 问题描述 -->
+      <div class="form-section">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          问题描述 <span class="required">*</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <textarea class="form-control" id="d-desc" rows="3"
+            placeholder="描述故障现象或待执行的维保项目、注意事项…"
+            style="min-height:76px;"></textarea>
+          <div class="field-error" id="err-desc">请填写问题描述</div>
+        </div>
+      </div>
+
+      <!-- ⑤ 所需零配件（可选，折叠展开） -->
+      <div class="form-section" id="d-parts-section">
+        <div class="form-section-title" style="cursor:pointer;" onclick="toggleParts()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+          所需零配件
+          <span style="font-size:11px;font-weight:400;color:var(--text-secondary);margin-left:auto;">选填</span>
+          <svg id="parts-toggle-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="transition:transform 0.2s;"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
+        <div id="d-parts-body" style="display:none;">
+          <div class="parts-wrap" id="d-parts-wrap" style="margin-bottom:8px;"></div>
+          <div style="display:flex;gap:8px;align-items:flex-end;">
+            <div class="form-group" style="flex:2;margin-bottom:0;">
+              <input class="form-control" id="d-part-name" type="text" placeholder="零配件名称，如：桨叶"
+                onkeydown="if(event.key==='Enter'){addPart();event.preventDefault();}"/>
+            </div>
+            <div class="form-group" style="flex:1;margin-bottom:0;">
+              <input class="form-control" id="d-part-qty" type="number" placeholder="数量" min="1" value="1"/>
+            </div>
+            <button class="btn btn-sm btn-default" type="button" onclick="addPart()" style="flex-shrink:0;height:34px;">添加</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ⑥ 备注（极简，一行文本） -->
+      <div class="form-section" style="padding-bottom:4px;">
+        <div class="form-section-title">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          其他备注
+          <span style="font-size:11px;font-weight:400;color:var(--text-secondary);margin-left:auto;">选填</span>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <input class="form-control" id="d-note" type="text" placeholder="补充说明（回车保存）"/>
+        </div>
+      </div>
+
+    </div><!-- /drawer-body -->
+
+    <!-- 抽屉底部操作 -->
+    <div class="drawer-footer">
+      <span class="drawer-footer-hint" id="d-err-tip" style="color:var(--error);"></span>
+      <button class="btn btn-default" onclick="closeCreateDrawer()">取消</button>
+      <button class="btn btn-default" onclick="saveDraft()" style="gap:5px;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        草稿
+      </button>
+      <button class="btn btn-primary" onclick="submitWO()" style="min-width:88px;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+        提交工单
+      </button>
+    </div>
+
+  </div><!-- /drawer -->
+</div><!-- /drawer-overlay -->
+
+<!-- ================================================================
+     工单详情弹窗（保持原样）
+================================================================ -->
+<div class="modal-overlay" id="detailModal">
+  <div class="modal" style="width:680px;">
+    <div class="modal-header">
+      <span class="modal-title">维保工单详情 — MO-2026-028</span>
+      <button class="modal-close" onclick="hideModal('detailModal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="alert alert-warning">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <div>此工单为<strong>紧急</strong>优先级，请尽快处理，预计完成时间 <strong>2026-03-19 18:00</strong></div>
+      </div>
+      <div class="detail-grid mb-5">
+        <div class="detail-item"><div class="detail-label">工单编号</div><div class="detail-value">MO-2026-028</div></div>
+        <div class="detail-item"><div class="detail-label">无人机</div><div class="detail-value">UAV-003 (XD-300)</div></div>
+        <div class="detail-item"><div class="detail-label">维保类型</div><div class="detail-value">零部件更换</div></div>
+        <div class="detail-item"><div class="detail-label">当前状态</div><div class="detail-value"><span class="tag tag-info">进行中</span></div></div>
+        <div class="detail-item"><div class="detail-label">负责人</div><div class="detail-value">张伟 / 15800001234</div></div>
+        <div class="detail-item"><div class="detail-label">计划完成</div><div class="detail-value">2026-03-19 18:00</div></div>
+        <div class="detail-item"><div class="detail-label">所需零配件</div><div class="detail-value">桨叶×4、桨夹×4</div></div>
+        <div class="detail-item"><div class="detail-label">创建人</div><div class="detail-value">系统管理员</div></div>
+      </div>
+      <div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:12px;">处理进度</div>
+      <div class="timeline">
+        <div class="timeline-item"><div class="timeline-time">2026-03-17 09:30</div><div class="timeline-content">工单创建，已分配给张伟</div></div>
+        <div class="timeline-item"><div class="timeline-time">2026-03-17 10:15</div><div class="timeline-content">无人机 UAV-003 已停飞，移至维保区</div></div>
+        <div class="timeline-item"><div class="timeline-time">2026-03-17 11:00</div><div class="timeline-content">开始更换桨叶，领取零配件：桨叶×4、桨夹×4</div></div>
+        <div class="timeline-item" style="padding-bottom:0;"><div class="timeline-time">进行中…</div><div class="timeline-content" style="color:var(--text-secondary);">等待测试飞行验证</div></div>
+      </div>
+      <div style="margin-top:20px;">
+        <div class="form-group">
+          <label class="form-label">添加处理记录</label>
+          <textarea class="form-control" rows="2" placeholder="输入处理进展…"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="hideModal('detailModal')">关闭</button>
+      <button class="btn btn-default">打印工单</button>
+      <button class="btn btn-primary">标记完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast容器 -->
+<div class="toast-wrap" id="toastWrap"></div>
+
+<style>
+/* 详情弹窗补充样式 */
+.detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.detail-item { background:var(--bg-base); padding:10px 14px; border-radius:var(--radius-sm); }
+.detail-label { font-size:11px; color:var(--text-secondary); margin-bottom:4px; }
+.detail-value { font-size:13.5px; color:var(--text-primary); font-weight:500; }
+</style>
+
+<script>
+/* ================================================================
+   工具函数
+================================================================ */
+const pad = n => String(n).padStart(2,'0');
+const fmtDT = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+
+/* ================================================================
+   工单序号
+================================================================ */
+let woCounter = 29;
+function genId(){ return 'MO-2026-0' + woCounter; }
+
+/* ================================================================
+   抽屉控制
+================================================================ */
+function openCreateDrawer(){
+  const now = new Date();
+  const end = new Date(now.getTime() + 2*3600000);
+  document.getElementById('d-start').value = fmtDT(now);
+  document.getElementById('d-end').value   = fmtDT(end);
+  // 首次执行日期默认今天
+  const today = fmtDate(now);
+  const iFirst = document.getElementById('d-interval-first');
+  const fFirst = document.getElementById('d-flight-first');
+  if(iFirst) iFirst.value = today;
+  if(fFirst) fFirst.value = today;
+  document.getElementById('d-auto-id').textContent = genId();
+  document.getElementById('createDrawer').classList.add('show');
+  document.body.style.overflow = 'hidden';
+  updateSchedPreview();
+}
+function closeCreateDrawer(){
+  document.getElementById('createDrawer').classList.remove('show');
+  document.body.style.overflow = '';
+}
+function onDrawerBgClick(e){
+  if(e.target === document.getElementById('createDrawer')) closeCreateDrawer();
+}
+
+/* ================================================================
+   设备选中 → 内联信息卡
+================================================================ */
+function onDroneChange(sel){
+  const opt = sel.options[sel.selectedIndex];
+  const card = document.getElementById('d-drone-card');
+  if(!opt.value){ card.classList.remove('visible'); return; }
+  const status = opt.dataset.status;
+  const hours  = parseInt(opt.dataset.hours);
+  document.getElementById('d-di-model').textContent = opt.dataset.model;
+  document.getElementById('d-di-loc').textContent   = opt.dataset.loc;
+  document.getElementById('d-di-last').textContent  = opt.dataset.last;
+  const statusEl = document.getElementById('d-di-status');
+  statusEl.textContent = status;
+  statusEl.className = 'drone-info-val' + (status==='正常' ? ' ok' : ' warn');
+  const hoursEl = document.getElementById('d-di-hours');
+  hoursEl.textContent = hours + ' h';
+  hoursEl.className   = 'drone-info-val' + (hours >= 900 ? ' warn' : ' ok');
+  card.classList.add('visible');
+  // 自动推荐类型
+  if(status==='停飞')          autoSelectType('故障维修');
+  else if(hours >= 900)        autoSelectType('定期保养');
+  // 飞行小时模式：预填提醒阈值
+  const alertEl = document.getElementById('d-flight-alert');
+  if(alertEl) alertEl.value = hours >= 900 ? 30 : 20;
+  updateSchedPreview();
+}
+function autoSelectType(type){
+  document.querySelectorAll('.type-card').forEach(c=>{
+    c.classList.toggle('active', c.dataset.type===type);
+  });
+}
+
+/* ================================================================
+   维保类型 / 优先级选择
+================================================================ */
+function selectType(el){
+  document.querySelectorAll('.type-card').forEach(c=>c.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('err-type').classList.remove('show');
+}
+const PRIO_CLS = { '低':'active-low', '普通':'active-normal', '高':'active-high', '紧急':'active-urgent' };
+function selectPrio(el){
+  document.querySelectorAll('#d-prio .prio-btn').forEach(b=>b.className='prio-btn');
+  el.classList.add(PRIO_CLS[el.dataset.val]);
+}
+
+/* ================================================================
+   执行计划模式切换
+================================================================ */
+let schedMode = 'once'; // once | interval | monthly | flight
+
+function selectSchedMode(el){
+  schedMode = el.dataset.mode;
+  // 切换 Tab 样式
+  document.querySelectorAll('.sched-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  // 切换参数面板
+  ['once','interval','monthly','flight'].forEach(m=>{
+    const p = document.getElementById('sched-'+m);
+    if(p) p.classList.toggle('visible', m===schedMode);
+  });
+  updateSchedPreview();
+}
+
+/* ================================================================
+   月份日期格子（1-31）初始化
+================================================================ */
+(function initMonthDayGrid(){
+  const grid = document.getElementById('d-monthday-grid');
+  if(!grid) return;
+  for(let d=1; d<=31; d++){
+    const btn = document.createElement('div');
+    btn.className = 'md-btn';
+    btn.textContent = d;
+    btn.dataset.day = d;
+    btn.onclick = function(){
+      this.classList.toggle('active');
+      updateSchedPreview();
+    };
+    grid.appendChild(btn);
+  }
+})();
+
+/* ================================================================
+   执行计划预览摘要
+================================================================ */
+function updateSchedPreview(){
+  const preview = document.getElementById('d-sched-preview');
+  const text    = document.getElementById('d-sched-preview-text');
+  if(!preview || !text) return;
+
+  let msg = '';
+  const now = new Date();
+
+  if(schedMode === 'once'){
+    const start = document.getElementById('d-start')?.value;
+    const end   = document.getElementById('d-end')?.value;
+    if(start && end){
+      msg = `仅执行 <strong>1 次</strong>，计划 ${start.replace('T',' ')} 开始，${end.replace('T',' ')} 完成`;
+    } else {
+      msg = '单次执行，请填写计划开始和完成时间';
+    }
+  }
+  else if(schedMode === 'interval'){
+    const days  = parseInt(document.getElementById('d-interval-days')?.value) || 30;
+    const dur   = parseInt(document.getElementById('d-interval-dur')?.value)  || 4;
+    const alert = parseInt(document.getElementById('d-interval-alert')?.value) || 3;
+    const first = document.getElementById('d-interval-first')?.value || fmtDate(now);
+    const nextDate = new Date(first);
+    const next2 = new Date(nextDate.getTime() + days*86400000);
+    msg = `每隔 <strong>${days} 天</strong>执行一次，首次 <strong>${first}</strong>，次次 <strong>${fmtDate(next2)}</strong>，每次约 ${dur}h，提前 ${alert} 天提醒`;
+  }
+  else if(schedMode === 'monthly'){
+    const days = [...document.querySelectorAll('.md-btn.active')].map(b=>b.dataset.day);
+    const time = document.getElementById('d-monthly-time')?.value || '09:00';
+    const dur  = parseInt(document.getElementById('d-monthly-dur')?.value) || 4;
+    if(days.length === 0){
+      msg = '每月指定日执行，请在上方选择执行日期';
+    } else {
+      const dayStr = days.length <= 4
+        ? '每月 ' + days.map(d=>`<strong>${d}</strong>`).join('、') + ' 日'
+        : `每月 <strong>${days.length}</strong> 天`;
+      msg = `${dayStr}，${time} 开始，每次约 ${dur}h`;
+    }
+  }
+  else if(schedMode === 'flight'){
+    const hrs   = parseInt(document.getElementById('d-flight-hours')?.value) || 500;
+    const alert = parseInt(document.getElementById('d-flight-alert')?.value) || 20;
+    const dur   = parseInt(document.getElementById('d-flight-dur')?.value)   || 4;
+    const sel   = document.getElementById('d-drone');
+    const opt   = sel?.options[sel.selectedIndex];
+    const curHours = opt?.value ? parseInt(opt.dataset.hours) : null;
+    let remain = '';
+    if(curHours !== null){
+      const toNext = hrs - (curHours % hrs);
+      remain = `，当前已飞 <strong>${curHours}h</strong>，距下次触发还差 <strong>${toNext}h</strong>`;
+    }
+    msg = `每飞满 <strong>${hrs} 小时</strong>执行一次，提前 ${alert}h 提醒，每次约 ${dur}h${remain}`;
+  }
+
+  if(msg){
+    text.innerHTML = msg;
+    preview.classList.add('visible');
+  } else {
+    preview.classList.remove('visible');
+  }
+}
+
+/* ================================================================
+   零配件
+================================================================ */
+const parts = [];
+function toggleParts(){
+  const body = document.getElementById('d-parts-body');
+  const icon = document.getElementById('parts-toggle-icon');
+  const open = body.style.display === 'none';
+  body.style.display = open ? 'block' : 'none';
+  icon.style.transform = open ? 'rotate(180deg)' : '';
+}
+function addPart(){
+  const name = document.getElementById('d-part-name').value.trim();
+  const qty  = parseInt(document.getElementById('d-part-qty').value) || 1;
+  if(!name) return;
+  parts.push({name, qty});
+  renderParts();
+  document.getElementById('d-part-name').value = '';
+  document.getElementById('d-part-qty').value  = '1';
+  document.getElementById('d-part-name').focus();
+}
+function removePart(idx){ parts.splice(idx,1); renderParts(); }
+function renderParts(){
+  document.getElementById('d-parts-wrap').innerHTML = parts.map((p,i)=>
+    `<span class="part-tag">${p.name} × ${p.qty}<span class="part-tag-remove" onclick="removePart(${i})">×</span></span>`
+  ).join('');
+}
+
+/* ================================================================
+   表单校验
+================================================================ */
+function validate(){
+  let ok = true;
+  const errTip = document.getElementById('d-err-tip');
+  errTip.textContent = '';
+  const set = (id,msg) => { const el=document.getElementById(id); if(el)el.classList.add('show'); if(ok){errTip.textContent=msg;} ok=false; };
+  const clr = id => { const el=document.getElementById(id); if(el)el.classList.remove('show'); };
+
+  if(!document.getElementById('d-drone').value){
+    errTip.textContent='请选择无人机'; ok=false;
+  }
+  if(!document.querySelector('.type-card.active')){
+    set('err-type','请选择维保类型');
+  } else clr('err-type');
+
+  // 计划校验
+  if(schedMode==='once'){
+    if(!document.getElementById('d-start').value || !document.getElementById('d-end').value){
+      if(ok) errTip.textContent='请填写计划时间'; ok=false;
+    }
+  } else if(schedMode==='interval'){
+    const days = parseInt(document.getElementById('d-interval-days').value);
+    if(!days || days < 1){ if(ok) errTip.textContent='请填写有效的间隔天数'; ok=false; }
+  } else if(schedMode==='monthly'){
+    if(document.querySelectorAll('.md-btn.active').length === 0){
+      if(ok) errTip.textContent='请至少选择一个执行日期'; ok=false;
+    }
+  } else if(schedMode==='flight'){
+    const hrs = parseInt(document.getElementById('d-flight-hours').value);
+    if(!hrs || hrs < 1){ if(ok) errTip.textContent='请填写有效的飞行小时数'; ok=false; }
+  }
+
+  if(!document.getElementById('d-desc').value.trim()){
+    set('err-desc','请填写问题描述');
+  } else clr('err-desc');
+  if(!document.getElementById('d-assignee').value){
+    if(ok) errTip.textContent='请选择负责人'; ok=false;
+  }
+  return ok;
+}
+
+/* ================================================================
+   提交 / 草稿
+================================================================ */
+function submitWO(){
+  if(!validate()) return;
+  const modeLabel = {'once':'单次','interval':'周期(每N天)','monthly':'周期(每月)','flight':'按飞行时长'}[schedMode];
+  closeCreateDrawer();
+  woCounter++;
+  showToast(`✅ ${modeLabel}工单 ${genId()} 已创建`);
+  resetForm();
+}
+function saveDraft(){
+  closeCreateDrawer();
+  showToast('📝 草稿已保存');
+}
+function resetForm(){
+  document.getElementById('d-drone').value = '';
+  document.getElementById('d-drone-card').classList.remove('visible');
+  document.querySelectorAll('.type-card').forEach(c=>c.classList.remove('active'));
+  document.querySelectorAll('#d-prio .prio-btn').forEach(b=>b.className='prio-btn');
+  document.querySelector('#d-prio [data-val="普通"]').classList.add('active-normal');
+  document.getElementById('d-assignee').value = '';
+  document.getElementById('d-desc').value = '';
+  document.getElementById('d-note').value = '';
+  // 重置计划到单次
+  selectSchedMode(document.querySelector('.sched-tab[data-mode="once"]'));
+  parts.length = 0; renderParts();
+}
+
+/* ================================================================
+   Toast
+================================================================ */
+function showToast(msg){
+  const wrap = document.getElementById('toastWrap');
+  const t = document.createElement('div');
+  t.className = 'toast'; t.innerHTML = msg;
+  wrap.appendChild(t);
+  setTimeout(()=>t.remove(), 2600);
+}
+
+/* ================================================================
+   其他
+================================================================ */
+function showModal(id){ document.getElementById(id).classList.add('show'); }
+function hideModal(id){ document.getElementById(id).classList.remove('show'); }
+function switchTab(el,tab){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+}
+document.querySelectorAll('.modal-overlay').forEach(o=>{
+  o.addEventListener('click',e=>{ if(e.target===o) o.classList.remove('show'); });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>无人机管理</title>
+<link rel="stylesheet" href="../styles/main.css"/>
+<style>
+.drone-card-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
+.drone-card { background: white; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; cursor: pointer; transition: all 0.2s; }
+.drone-card:hover { box-shadow: var(--shadow-md); border-color: var(--primary); }
+.drone-card-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+.drone-id { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.drone-model { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.drone-img { width: 56px; height: 56px; border-radius: var(--radius-sm); background: linear-gradient(135deg, #E8F0FF, #C5D8FF); display: flex; align-items: center; justify-content: center; }
+.drone-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.drone-spec { background: var(--bg-base); border-radius: 6px; padding: 8px; }
+.drone-spec-label { font-size: 11px; color: var(--text-secondary); margin-bottom: 2px; }
+.drone-spec-val { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.drone-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-light); }
+
+.view-toggle { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.view-btn { padding: 6px 12px; border: none; background: white; cursor: pointer; color: var(--text-secondary); display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.view-btn.active { background: var(--primary); color: white; }
+
+/* 导入弹窗专属样式 */
+.import-modal { width: 720px; }
+.import-steps { display: flex; align-items: center; gap: 0; margin-bottom: 28px; }
+.import-step { display: flex; align-items: center; gap: 8px; flex: 1; position: relative; }
+.import-step:not(:last-child)::after { content:''; position:absolute; right:0; top:50%; width:calc(100% - 120px); height:2px; background:var(--border-light); transform:translateY(-50%); left:120px; }
+.import-step.done:not(:last-child)::after { background:var(--primary); }
+.step-num { width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:600; border:2px solid var(--border); color:var(--text-disabled); background:white; flex-shrink:0; z-index:1; }
+.import-step.active .step-num { border-color:var(--primary); color:var(--primary); }
+.import-step.done .step-num { background:var(--primary); border-color:var(--primary); color:white; }
+.step-label { font-size:13px; color:var(--text-secondary); white-space:nowrap; }
+.import-step.active .step-label { color:var(--primary); font-weight:600; }
+.import-step.done .step-label { color:var(--text-primary); }
+
+/* 上传区域 */
+.upload-zone { border: 2px dashed var(--border); border-radius: var(--radius-md); padding: 40px 20px; text-align: center; cursor: pointer; transition: all 0.2s; background: var(--bg-base); }
+.upload-zone:hover, .upload-zone.drag-over { border-color: var(--primary); background: var(--primary-light); }
+.upload-zone-icon { width: 56px; height: 56px; border-radius: 50%; background: var(--primary-light); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; }
+.upload-zone-title { font-size: 15px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.upload-zone-desc { font-size: 13px; color: var(--text-secondary); }
+.upload-zone-link { color: var(--primary); cursor: pointer; text-decoration: underline; }
+.upload-zone.has-file { border-style: solid; border-color: var(--success); background: rgba(82,196,26,0.04); }
+
+/* 模板下载卡片 */
+.tpl-card { display:flex; align-items:center; gap:14px; padding:14px 16px; background:var(--primary-light); border:1px solid rgba(22,119,255,0.2); border-radius:var(--radius-md); margin-bottom:20px; }
+.tpl-icon { width:40px; height:40px; background:var(--primary); border-radius:8px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.tpl-info { flex:1; }
+.tpl-info-title { font-size:14px; font-weight:600; color:var(--text-primary); }
+.tpl-info-desc { font-size:12px; color:var(--text-secondary); margin-top:2px; }
+
+/* 预览表格 */
+.preview-wrap { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; max-height: 320px; overflow-y: auto; }
+.preview-wrap table { font-size: 13px; }
+.preview-wrap th { font-size: 12px; }
+.preview-status-bar { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; background:var(--bg-base); border-bottom:1px solid var(--border); }
+.preview-badge { display:inline-flex; align-items:center; gap:4px; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:500; }
+.preview-badge.ok { background:rgba(82,196,26,0.12); color:#389E0D; }
+.preview-badge.err { background:rgba(255,77,79,0.12); color:#CF1322; }
+
+/* 行内错误提示 */
+.row-err td { background: rgba(255,77,79,0.04) !important; }
+.err-tip { display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--error); }
+
+/* 结果页 */
+.result-summary { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:20px; }
+.result-card { border-radius:var(--radius-md); padding:16px; text-align:center; }
+.result-card.success { background:rgba(82,196,26,0.08); border:1px solid rgba(82,196,26,0.25); }
+.result-card.fail { background:rgba(255,77,79,0.08); border:1px solid rgba(255,77,79,0.25); }
+.result-card.total { background:var(--primary-light); border:1px solid rgba(22,119,255,0.2); }
+.result-card-num { font-size:32px; font-weight:700; line-height:1; }
+.result-card.success .result-card-num { color:var(--success); }
+.result-card.fail .result-card-num { color:var(--error); }
+.result-card.total .result-card-num { color:var(--primary); }
+.result-card-label { font-size:13px; color:var(--text-secondary); margin-top:6px; }
+
+.generated-ids { background:var(--bg-base); border-radius:var(--radius-md); padding:14px; }
+.generated-ids-title { font-size:13px; font-weight:600; color:var(--text-primary); margin-bottom:10px; }
+.id-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.id-chip { padding:4px 10px; background:white; border:1px solid var(--border); border-radius:20px; font-size:12px; color:var(--primary); font-weight:500; }
+
+/* 步骤内容切换 */
+.step-panel { display:none; }
+.step-panel.active { display:block; }
+</style>
+</head>
+<body style="background:var(--bg-base);margin:0;padding:0;">
+<div class="page-wrapper">
+  <div class="page-header flex justify-between items-center">
+    <div>
+      <div class="page-title">无人机管理</div>
+      <div class="page-desc">管理所有无人机设备信息、状态监控与任务记录</div>
+    </div>
+    <div class="flex gap-2">
+      <button class="btn btn-default" onclick="openImport()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        批量导入
+      </button>
+      <button class="btn btn-default">导出报表</button>
+      <button class="btn btn-primary" onclick="showModal('addModal')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        新增无人机
+      </button>
+    </div>
+  </div>
+
+  <!-- 统计 -->
+  <div class="stat-grid mb-5" style="grid-template-columns:repeat(5,1fr);">
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">设备总数</span></div>
+      <div class="stat-card-value">32</div>
+      <div class="text-sm text-muted">全部设备</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">配送中</span></div>
+      <div class="stat-card-value" style="color:var(--success);">18</div>
+      <div class="text-sm text-muted">实时作业</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">待机中</span></div>
+      <div class="stat-card-value" style="color:var(--primary);">6</div>
+      <div class="text-sm text-muted">基站待命</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">维保中</span></div>
+      <div class="stat-card-value" style="color:var(--warning);">3</div>
+      <div class="text-sm text-muted">停飞检修</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-header"><span class="stat-card-label">充电中</span></div>
+      <div class="stat-card-value" style="color:#722ED1;">5</div>
+      <div class="text-sm text-muted">电量补充</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="search-bar" style="margin-bottom:0;flex:1;">
+        <div class="search-input-wrap">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input class="search-input" type="text" placeholder="搜索无人机编号、型号…" />
+        </div>
+        <div class="filter-group">
+          <select class="form-control" style="width:auto;padding:6px 10px;">
+            <option>全部状态</option><option>配送中</option><option>待机中</option><option>维保中</option><option>充电中</option><option>故障</option>
+          </select>
+          <select class="form-control" style="width:auto;padding:6px 10px;">
+            <option>全部型号</option><option>XD-500Pro</option><option>XD-300</option><option>SkyCarrier V2</option>
+          </select>
+        </div>
+      </div>
+      <div class="view-toggle">
+        <button class="view-btn active" id="cardViewBtn" onclick="switchView('card')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>卡片
+        </button>
+        <button class="view-btn" id="listViewBtn" onclick="switchView('list')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>列表
+        </button>
+      </div>
+    </div>
+
+    <!-- 卡片视图 -->
+    <div class="card-body" id="cardView">
+      <div class="drone-card-grid" id="droneCardGrid">
+        <!-- 卡片通过JS渲染 -->
+      </div>
+      <div class="pagination" style="margin-top:20px;">
+        <span class="pagination-info">共 32 架，第 1/6 页</span>
+        <div class="pagination-btns">
+          <button class="page-btn">‹</button>
+          <button class="page-btn active">1</button>
+          <button class="page-btn">2</button>
+          <button class="page-btn">3</button>
+          <button class="page-btn">›</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 列表视图 -->
+    <div class="card-body" id="listView" style="display:none;">
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>无人机编号</th><th>型号</th><th>状态</th><th>电量</th>
+              <th>飞行总时长</th><th>当前任务</th><th>所属基站</th><th>上次维保</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="droneTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ====== 批量导入弹窗 ====== -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal import-modal">
+    <div class="modal-header">
+      <span class="modal-title">批量导入无人机</span>
+      <button class="modal-close" onclick="closeImport()">×</button>
+    </div>
+    <div class="modal-body">
+
+      <!-- 步骤指示器 -->
+      <div class="import-steps" id="importSteps">
+        <div class="import-step active" id="istep1">
+          <div class="step-num">1</div>
+          <div class="step-label">下载模板</div>
+        </div>
+        <div class="import-step" id="istep2">
+          <div class="step-num">2</div>
+          <div class="step-label">上传文件</div>
+        </div>
+        <div class="import-step" id="istep3">
+          <div class="step-num">3</div>
+          <div class="step-label">数据预览</div>
+        </div>
+        <div class="import-step" id="istep4">
+          <div class="step-num">4</div>
+          <div class="step-label">导入结果</div>
+        </div>
+      </div>
+
+      <!-- Step 1: 下载模板 -->
+      <div class="step-panel active" id="panel1">
+        <div class="tpl-card">
+          <div class="tpl-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+          </div>
+          <div class="tpl-info">
+            <div class="tpl-info-title">无人机批量导入模板.xlsx</div>
+            <div class="tpl-info-desc">包含所有必填字段说明，请按模板格式填写后上传，系统将自动生成无人机编号</div>
+          </div>
+          <button class="btn btn-primary" onclick="downloadTemplate()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            下载模板
+          </button>
+        </div>
+
+        <div class="alert alert-info" style="margin-bottom:0;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <div>
+            <div style="font-weight:600;margin-bottom:4px;">模板填写说明</div>
+            <div style="line-height:1.8;">
+              • <strong>型号</strong>：从下拉选项中选择，可选值：XD-500Pro、XD-300、SkyCarrier V2<br/>
+              • <strong>所属基站</strong>：填写基站名称，如：园区东站、园区西站、独墅湖站等<br/>
+              • <strong>采购日期</strong>：格式 YYYY-MM-DD，如：2026-03-17<br/>
+              • <strong>无人机编号</strong>：<span style="color:var(--primary);font-weight:600;">无需填写</span>，系统导入后自动生成（格式：UAV-XXX）<br/>
+              • SN序列号、最大载重、最大飞行距离、续航时间为选填项
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: 上传文件 -->
+      <div class="step-panel" id="panel2">
+        <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+          <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none;" onchange="handleFileSelect(this)"/>
+          <div class="upload-zone-icon" id="uploadIcon">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1677FF" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div class="upload-zone-title" id="uploadTitle">点击或拖拽文件到此处</div>
+          <div class="upload-zone-desc" id="uploadDesc">支持 .xlsx / .xls 格式，文件大小不超过 10MB</div>
+        </div>
+
+        <div id="fileInfo" style="display:none;margin-top:12px;">
+          <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--bg-base);border-radius:var(--radius-md);border:1px solid var(--border);">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <div style="flex:1;">
+              <div style="font-size:14px;font-weight:600;color:var(--text-primary);" id="fileName">-</div>
+              <div style="font-size:12px;color:var(--text-secondary);" id="fileSize">-</div>
+            </div>
+            <button class="btn btn-sm btn-default" onclick="clearFile()">重新选择</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: 数据预览 -->
+      <div class="step-panel" id="panel3">
+        <div class="preview-status-bar">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:13px;color:var(--text-secondary);">共读取 <strong id="totalRows">0</strong> 行数据</span>
+            <span class="preview-badge ok" id="okBadge">✓ 0 行可导入</span>
+            <span class="preview-badge err" id="errBadge" style="display:none;">✕ 0 行有误</span>
+          </div>
+          <span style="font-size:12px;color:var(--text-secondary);">系统将自动生成无人机编号，从 <strong id="nextIdHint">UAV-033</strong> 开始</span>
+        </div>
+        <div class="preview-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>自动编号</th>
+                <th>型号 <span style="color:var(--error);">*</span></th>
+                <th>SN序列号</th>
+                <th>所属基站 <span style="color:var(--error);">*</span></th>
+                <th>采购日期 <span style="color:var(--error);">*</span></th>
+                <th>最大载重(kg)</th>
+                <th>最大距离(km)</th>
+                <th>续航(min)</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="previewBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Step 4: 导入结果 -->
+      <div class="step-panel" id="panel4">
+        <div style="text-align:center;padding:16px 0 20px;">
+          <div style="width:64px;height:64px;background:rgba(82,196,26,0.12);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div style="font-size:18px;font-weight:700;color:var(--text-primary);">导入完成</div>
+          <div style="font-size:13px;color:var(--text-secondary);margin-top:6px;">系统已自动为每架无人机生成唯一编号</div>
+        </div>
+
+        <div class="result-summary">
+          <div class="result-card total">
+            <div class="result-card-num" id="r-total">0</div>
+            <div class="result-card-label">总提交数</div>
+          </div>
+          <div class="result-card success">
+            <div class="result-card-num" id="r-ok">0</div>
+            <div class="result-card-label">成功导入</div>
+          </div>
+          <div class="result-card fail">
+            <div class="result-card-num" id="r-fail">0</div>
+            <div class="result-card-label">失败跳过</div>
+          </div>
+        </div>
+
+        <div class="generated-ids">
+          <div class="generated-ids-title">已生成无人机编号</div>
+          <div class="id-chips" id="idChips"></div>
+        </div>
+      </div>
+
+    </div>
+    <div class="modal-footer" id="importFooter">
+      <button class="btn btn-default" id="importPrevBtn" style="display:none;" onclick="importPrev()">上一步</button>
+      <div style="flex:1;"></div>
+      <button class="btn btn-default" onclick="closeImport()">取消</button>
+      <button class="btn btn-primary" id="importNextBtn" onclick="importNext()">下一步：上传文件</button>
+    </div>
+  </div>
+</div>
+
+<!-- 新增/编辑弹窗 -->
+<div class="modal-overlay" id="addModal">
+  <div class="modal" style="width:640px;">
+    <div class="modal-header">
+      <span class="modal-title">新增无人机</span>
+      <button class="modal-close" onclick="hideModal('addModal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">SN序列号 <span class="required">*</span></label>
+          <input class="form-control" type="text" placeholder="如：SN2024033" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">无人机型号 <span class="required">*</span></label>
+          <select class="form-control">
+            <option>请选择型号</option><option>XD-500Pro</option><option>XD-300</option><option>SkyCarrier V2</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">所属基站 <span class="required">*</span></label>
+          <select class="form-control">
+            <option>请选择基站</option><option>园区东站</option><option>园区西站</option><option>独墅湖站</option><option>金鸡湖站</option><option>星湖街站</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">采购日期 <span class="required">*</span></label>
+          <input class="form-control" type="date" value="2026-03-17" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">最大载重 (kg)</label>
+          <input class="form-control" type="number" placeholder="如：5" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">最大飞行距离 (km)</label>
+          <input class="form-control" type="number" placeholder="如：30" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">最大续航时间 (min)</label>
+          <input class="form-control" type="number" placeholder="如：45" />
+        </div>
+      </div>
+      <div class="alert alert-info">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        无人机编号将由系统在保存后自动生成
+      </div>
+      <div class="form-group">
+        <label class="form-label">备注</label>
+        <textarea class="form-control" placeholder="设备备注信息…"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-default" onclick="hideModal('addModal')">取消</button>
+      <button class="btn btn-primary">确认保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== 无人机数据 =====
+var droneData = [
+  { id:'UAV-001', sn:'SN2024001', model:'XD-500Pro', status:'配送中', statusType:'success', battery:72, hours:1248, task:'#T-1286', station:'园区东站', lastMaintain:'2026-02-15' },
+  { id:'UAV-002', sn:'SN2024002', model:'XD-500Pro', status:'待机中', statusType:'info', battery:98, hours:986, task:'-', station:'园区西站', lastMaintain:'2026-02-28' },
+  { id:'UAV-003', sn:'SN2024003', model:'XD-300', status:'维保中', statusType:'warning', battery:34, hours:2104, task:'-', station:'独墅湖站', lastMaintain:'2026-01-10' },
+  { id:'UAV-004', sn:'SN2024004', model:'SkyCarrier V2', status:'配送中', statusType:'success', battery:61, hours:756, task:'#T-1280', station:'金鸡湖站', lastMaintain:'2026-01-20' },
+  { id:'UAV-005', sn:'SN2024005', model:'XD-500Pro', status:'充电中', statusType:'purple', battery:45, hours:1832, task:'-', station:'园区东站', lastMaintain:'2026-03-01' },
+  { id:'UAV-006', sn:'SN2024006', model:'XD-300', status:'配送中', statusType:'success', battery:83, hours:432, task:'#T-1278', station:'星湖街站', lastMaintain:'2026-03-10' },
+];
+
+var statusColorMap = {
+  'success': 'var(--success)', 'info': 'var(--primary)',
+  'warning': 'var(--warning)', 'purple': '#722ED1', 'error': 'var(--error)'
+};
+var statusTagMap = {
+  'success': 'tag-success', 'info': 'tag-info',
+  'warning': 'tag-warning', 'purple': '', 'error': 'tag-error'
+};
+
+function getDroneIcon(color) {
+  return '<svg width="36" height="36" viewBox="0 0 48 48" fill="none">'
+    + '<circle cx="24" cy="24" r="6" fill="'+color+'"/>'
+    + '<line x1="8" y1="24" x2="16" y2="24" stroke="'+color+'" stroke-width="3" stroke-linecap="round"/>'
+    + '<line x1="32" y1="24" x2="40" y2="24" stroke="'+color+'" stroke-width="3" stroke-linecap="round"/>'
+    + '<line x1="24" y1="8" x2="24" y2="16" stroke="'+color+'" stroke-width="3" stroke-linecap="round"/>'
+    + '<line x1="24" y1="32" x2="24" y2="40" stroke="'+color+'" stroke-width="3" stroke-linecap="round"/>'
+    + '<circle cx="8" cy="24" r="4" fill="'+color+'" fill-opacity="0.3"/>'
+    + '<circle cx="40" cy="24" r="4" fill="'+color+'" fill-opacity="0.3"/>'
+    + '<circle cx="24" cy="8" r="4" fill="'+color+'" fill-opacity="0.3"/>'
+    + '<circle cx="24" cy="40" r="4" fill="'+color+'" fill-opacity="0.3"/>'
+    + '</svg>';
+}
+
+function renderCards() {
+  var grid = document.getElementById('droneCardGrid');
+  grid.innerHTML = droneData.map(function(d) {
+    var color = statusColorMap[d.statusType];
+    var tagClass = d.statusType === 'purple'
+      ? 'tag" style="background:rgba(114,46,209,0.1);color:#722ED1;'
+      : 'tag ' + statusTagMap[d.statusType];
+    var batteryColor = d.battery >= 60 ? 'var(--success)' : d.battery >= 30 ? 'var(--warning)' : 'var(--error)';
+    return '<div class="drone-card">'
+      + '<div class="drone-card-top">'
+      + '<div><div class="drone-id">'+d.id+'</div><div class="drone-model">'+d.model+' · '+d.sn+'</div></div>'
+      + '<span class="'+tagClass+'">● '+d.status+'</span>'
+      + '</div>'
+      + '<div class="drone-img">'+getDroneIcon(color)+'</div>'
+      + '<div class="drone-specs">'
+      + '<div class="drone-spec"><div class="drone-spec-label">电量</div><div class="drone-spec-val" style="color:'+batteryColor+';">'+d.battery+'%</div></div>'
+      + '<div class="drone-spec"><div class="drone-spec-label">飞行时间</div><div class="drone-spec-val">'+d.hours.toLocaleString()+'h</div></div>'
+      + '<div class="drone-spec"><div class="drone-spec-label">当前任务</div><div class="drone-spec-val">'+d.task+'</div></div>'
+      + '<div class="drone-spec"><div class="drone-spec-label">基站</div><div class="drone-spec-val">'+d.station+'</div></div>'
+      + '</div>'
+      + '<div class="drone-footer"><span class="text-sm text-muted">上次维保: '+d.lastMaintain+'</span>'
+      + '<div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="openDetail(\''+d.id+'\')">详情</button></div>'
+      + '</div></div>';
+  }).join('');
+}
+
+function renderTable() {
+  var tbody = document.getElementById('droneTableBody');
+  tbody.innerHTML = droneData.map(function(d) {
+    var tagClass = d.statusType === 'purple'
+      ? 'tag" style="background:rgba(114,46,209,0.1);color:#722ED1;'
+      : 'tag ' + statusTagMap[d.statusType];
+    var barClass = d.battery >= 60 ? 'success' : d.battery >= 30 ? 'warning' : 'error';
+    return '<tr>'
+      + '<td><strong>'+d.id+'</strong><br/><span class="text-sm text-muted">'+d.sn+'</span></td>'
+      + '<td>'+d.model+'</td>'
+      + '<td><span class="'+tagClass+'">'+d.status+'</span></td>'
+      + '<td><div style="display:flex;align-items:center;gap:6px;"><div class="progress" style="width:60px;"><div class="progress-bar '+barClass+'" style="width:'+d.battery+'%;"></div></div><span>'+d.battery+'%</span></div></td>'
+      + '<td>'+d.hours.toLocaleString()+'h</td>'
+      + '<td>'+d.task+'</td>'
+      + '<td>'+d.station+'</td>'
+      + '<td>'+d.lastMaintain+'</td>'
+      + '<td><div class="flex gap-2"><button class="btn btn-sm btn-primary" onclick="openDetail(\''+d.id+'\')">详情</button><button class="btn btn-sm btn-default">维保</button></div></td>'
+      + '</tr>';
+  }).join('');
+}
+
+function switchView(v) {
+  document.getElementById('cardView').style.display = v==='card'?'block':'none';
+  document.getElementById('listView').style.display = v==='list'?'block':'none';
+  document.getElementById('cardViewBtn').classList.toggle('active', v==='card');
+  document.getElementById('listViewBtn').classList.toggle('active', v==='list');
+}
+
+renderCards();
+renderTable();
+
+// ===== SheetJS 懒加载 =====
+var xlsxLoaded = false;
+var xlsxLoading = false;
+var xlsxCallbacks = [];
+
+function loadXLSX(callback) {
+  if (xlsxLoaded) { callback(); return; }
+  xlsxCallbacks.push(callback);
+  if (xlsxLoading) return;
+  xlsxLoading = true;
+  var s = document.createElement('script');
+  s.src = 'https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
+  s.onload = function() {
+    xlsxLoaded = true;
+    xlsxLoading = false;
+    xlsxCallbacks.forEach(function(fn){ fn(); });
+    xlsxCallbacks = [];
+  };
+  s.onerror = function() {
+    xlsxLoading = false;
+    xlsxCallbacks = [];
+    alert('Excel 组件加载失败，请检查网络后重试');
+  };
+  document.head.appendChild(s);
+}
+
+function openImport() {
+  loadXLSX(function() { showModal('importModal'); });
+}
+
+// ===== 弹窗通用 =====
+function showModal(id) { document.getElementById(id).classList.add('show'); }
+function hideModal(id) { document.getElementById(id).classList.remove('show'); }
+document.querySelectorAll('.modal-overlay').forEach(function(overlay) {
+  overlay.addEventListener('click', function(e) { if(e.target===overlay) overlay.classList.remove('show'); });
+});
+
+// ===== 导入弹窗状态 =====
+var importStep = 1;
+var parsedRows = [];
+var validRows = [];
+
+function setImportStep(n) {
+  importStep = n;
+  for(var i=1;i<=4;i++) {
+    var s = document.getElementById('istep'+i);
+    var p = document.getElementById('panel'+i);
+    s.className = 'import-step' + (i < n ? ' done' : i === n ? ' active' : '');
+    p.className = 'step-panel' + (i === n ? ' active' : '');
+  }
+  // 按钮文案
+  var prevBtn = document.getElementById('importPrevBtn');
+  var nextBtn = document.getElementById('importNextBtn');
+  prevBtn.style.display = n > 1 && n < 4 ? 'inline-flex' : 'none';
+  var labels = ['', '下一步：上传文件', '下一步：预览数据', '确认导入', '完成'];
+  nextBtn.textContent = labels[n];
+  if(n === 4) { nextBtn.textContent = '完成'; }
+}
+
+function importNext() {
+  if(importStep === 1) { setImportStep(2); return; }
+  if(importStep === 2) {
+    if(!parsedRows.length) { alert('请先上传 Excel 文件'); return; }
+    buildPreview();
+    setImportStep(3);
+    return;
+  }
+  if(importStep === 3) {
+    doImport();
+    setImportStep(4);
+    return;
+  }
+  if(importStep === 4) { closeImport(); return; }
+}
+
+function importPrev() {
+  if(importStep > 1) setImportStep(importStep - 1);
+}
+
+function closeImport() {
+  hideModal('importModal');
+  setTimeout(function() {
+    parsedRows = [];
+    validRows = [];
+    clearFile();
+    setImportStep(1);
+  }, 300);
+}
+
+// ===== 下载模板 =====
+function downloadTemplate() {
+  if(typeof XLSX === 'undefined') {
+    alert('正在加载 Excel 组件，请稍后再试');
+    return;
+  }
+  var headers = [['型号','SN序列号','所属基站','采购日期','最大载重(kg)','最大飞行距离(km)','最大续航时间(min)','备注']];
+  var example = [
+    ['XD-500Pro','SN2026001','园区东站','2026-03-17',5,30,45,''],
+    ['XD-300','SN2026002','独墅湖站','2026-03-17',3,20,35,'备用机']
+  ];
+  var ws = XLSX.utils.aoa_to_sheet(headers.concat(example));
+  // 列宽
+  ws['!cols'] = [14,14,12,12,14,16,16,16].map(function(w){return{wch:w};});
+  // 标注必填
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '无人机导入模板');
+  XLSX.writeFile(wb, '无人机批量导入模板.xlsx');
+}
+
+// ===== 文件上传 =====
+var uploadZone = document.getElementById('uploadZone');
+uploadZone.addEventListener('dragover', function(e){ e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', function(){ uploadZone.classList.remove('drag-over'); });
+uploadZone.addEventListener('drop', function(e){
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  var file = e.dataTransfer.files[0];
+  if(file) processFile(file);
+});
+
+function handleFileSelect(input) {
+  if(input.files[0]) processFile(input.files[0]);
+}
+
+function processFile(file) {
+  var ext = file.name.split('.').pop().toLowerCase();
+  if(ext !== 'xlsx' && ext !== 'xls') { alert('仅支持 .xlsx / .xls 格式'); return; }
+  if(file.size > 10 * 1024 * 1024) { alert('文件大小不能超过 10MB'); return; }
+
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileSize').textContent = (file.size/1024).toFixed(1) + ' KB';
+  document.getElementById('fileInfo').style.display = 'block';
+  uploadZone.classList.add('has-file');
+  document.getElementById('uploadTitle').textContent = '文件已选择，可继续下一步';
+  document.getElementById('uploadDesc').textContent = '如需更换，点击"重新选择"';
+
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      var wb = XLSX.read(e.target.result, { type:'array', cellDates:true });
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var rows = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' });
+      // 去掉标题行
+      parsedRows = rows.slice(1).filter(function(r){ return r.some(function(c){return String(c).trim()!==''; }); });
+    } catch(err) {
+      alert('文件解析失败，请检查格式是否正确');
+      parsedRows = [];
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function clearFile() {
+  parsedRows = [];
+  document.getElementById('fileInfo').style.display = 'none';
+  document.getElementById('fileInput').value = '';
+  uploadZone.classList.remove('has-file');
+  document.getElementById('uploadTitle').textContent = '点击或拖拽文件到此处';
+  document.getElementById('uploadDesc').textContent = '支持 .xlsx / .xls 格式，文件大小不超过 10MB';
+}
+
+// ===== 生成编号 =====
+function genNextId(offset) {
+  var maxNum = 32; // 当前已有数量
+  return 'UAV-' + String(maxNum + 1 + offset).padStart(3, '0');
+}
+
+// ===== 预览 =====
+var COLS = { model:0, sn:1, station:2, date:3, weight:4, dist:5, fly:6, note:7 };
+var VALID_MODELS = ['XD-500Pro','XD-300','SkyCarrier V2'];
+
+function validateRow(row) {
+  var errs = [];
+  var model = String(row[COLS.model]||'').trim();
+  var station = String(row[COLS.station]||'').trim();
+  var date = String(row[COLS.date]||'').trim();
+  if(!model) errs.push('型号必填');
+  else if(VALID_MODELS.indexOf(model) === -1) errs.push('型号不合法');
+  if(!station) errs.push('基站必填');
+  if(!date) errs.push('采购日期必填');
+  return errs;
+}
+
+function buildPreview() {
+  var tbody = document.getElementById('previewBody');
+  var okCount = 0; var errCount = 0;
+  var idOffset = 0;
+  tbody.innerHTML = '';
+  document.getElementById('nextIdHint').textContent = genNextId(0);
+
+  parsedRows.forEach(function(row, idx) {
+    var errs = validateRow(row);
+    var isOk = errs.length === 0;
+    if(isOk) { okCount++; } else { errCount++; }
+    var autoId = isOk ? genNextId(idOffset++) : '-';
+
+    var dateVal = row[COLS.date];
+    var dateStr = '';
+    if(dateVal instanceof Date) {
+      dateStr = dateVal.toISOString().slice(0,10);
+    } else {
+      dateStr = String(dateVal||'').trim();
+    }
+
+    var tr = document.createElement('tr');
+    if(!isOk) tr.className = 'row-err';
+    tr.innerHTML = '<td>'+(idx+1)+'</td>'
+      + '<td style="color:var(--primary);font-weight:600;">'+autoId+'</td>'
+      + '<td>'+String(row[COLS.model]||'')+(isOk?'':'<br/><span class="err-tip">⚠ '+errs.join('；')+'</span>')+'</td>'
+      + '<td>'+String(row[COLS.sn]||'-')+'</td>'
+      + '<td>'+String(row[COLS.station]||'')+'</td>'
+      + '<td>'+dateStr+'</td>'
+      + '<td>'+(row[COLS.weight]||'-')+'</td>'
+      + '<td>'+(row[COLS.dist]||'-')+'</td>'
+      + '<td>'+(row[COLS.fly]||'-')+'</td>'
+      + '<td>'+(isOk?'<span class="preview-badge ok">✓ 正常</span>':'<span class="preview-badge err">✕ 有误</span>')+'</td>';
+    tbody.appendChild(tr);
+  });
+
+  document.getElementById('totalRows').textContent = parsedRows.length;
+  document.getElementById('okBadge').textContent = '✓ '+okCount+' 行可导入';
+  var errBadge = document.getElementById('errBadge');
+  if(errCount > 0) {
+    errBadge.style.display = 'inline-flex';
+    errBadge.textContent = '✕ '+errCount+' 行有误';
+  } else {
+    errBadge.style.display = 'none';
+  }
+}
+
+// ===== 执行导入 =====
+function doImport() {
+  var okCount = 0; var failCount = 0;
+  var generatedIds = [];
+  var idOffset = 0;
+
+  parsedRows.forEach(function(row) {
+    var errs = validateRow(row);
+    if(errs.length === 0) {
+      var newId = genNextId(idOffset++);
+      generatedIds.push(newId);
+      var dateVal = row[COLS.date];
+      var dateStr = dateVal instanceof Date ? dateVal.toISOString().slice(0,10) : String(dateVal||'');
+      droneData.push({
+        id: newId,
+        sn: String(row[COLS.sn]||'SN'+Date.now()),
+        model: String(row[COLS.model]),
+        status: '待机中',
+        statusType: 'info',
+        battery: 100,
+        hours: 0,
+        task: '-',
+        station: String(row[COLS.station]),
+        lastMaintain: dateStr
+      });
+      okCount++;
+    } else {
+      failCount++;
+    }
+  });
+
+  // 更新结果页
+  document.getElementById('r-total').textContent = parsedRows.length;
+  document.getElementById('r-ok').textContent = okCount;
+  document.getElementById('r-fail').textContent = failCount;
+
+  var chips = document.getElementById('idChips');
+  chips.innerHTML = generatedIds.map(function(id){
+    return '<span class="id-chip">'+id+'</span>';
+  }).join('');
+
+  // 重新渲染列表
+  renderCards();
+  renderTable();
+}
+
+// ===== 跳转详情页 =====
+function openDetail(droneId) {
+  // 把数据存到 sessionStorage，详情页读取
+  var drone = droneData.find(function(d){ return d.id === droneId; });
+  if (drone) {
+    try { sessionStorage.setItem('currentDrone', JSON.stringify(drone)); } catch(e) {}
+  }
+  // 加载详情页（在 iframe 内时通知父框架切换，或直接跳转）
+  if (window.parent && window.parent !== window) {
+    // 通知父框架更新 iframe src
+    window.parent.postMessage({ action: 'loadPage', src: 'pages/drone-detail.html', droneId: droneId }, '*');
+  } else {
+    window.location.href = 'drone-detail.html';
+  }
+}
+</script>
+</body>
+</html>
